@@ -1,6 +1,6 @@
 (() => {
   'use strict';
-  if (globalThis.VelocityVisualBoard) return;
+  if (globalThis.VelocityVisualBoardV035) return;
 
   const FILES = 'abcdefgh';
   const START_PLACEMENT = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR';
@@ -328,6 +328,72 @@
     return key;
   }
 
+  const START_BOARD = (() => {
+    const board = Object.create(null);
+    const ranks = START_PLACEMENT.split('/');
+    for (let row = 0; row < 8; row++) {
+      let file = 0;
+      for (const token of ranks[row]) {
+        if (/\d/.test(token)) file += Number(token);
+        else {
+          board[FILES[file] + String(8 - row)] = token;
+          file++;
+        }
+      }
+    }
+    return Object.freeze(board);
+  })();
+
+  function openingActivity(board) {
+    const activity = { w: 0, b: 0 };
+    for (let rank = 1; rank <= 8; rank++) {
+      for (const file of FILES) {
+        const square = file + rank;
+        const started = START_BOARD[square] || '';
+        const current = board[square] || '';
+        if (started && current !== started) activity[colorOf(started)]++;
+        if (current && current !== started) activity[colorOf(current)]++;
+      }
+    }
+    return activity;
+  }
+
+  function inferInitialTurn(snapshot, hints = {}) {
+    if (hints.turn === 'w' || hints.turn === 'b') {
+      return { turn: hints.turn, source: hints.turnSource || 'page-turn-hint', confidence: 1 };
+    }
+    if (snapshot.placement === START_PLACEMENT) {
+      return { turn: 'w', source: 'initial-position', confidence: 1 };
+    }
+    if (hints.lastMover === 'w' || hints.lastMover === 'b') {
+      return { turn: opposite(hints.lastMover), source: hints.lastMoveSource || 'last-move-highlight', confidence: 0.95 };
+    }
+
+    // For games started during the opening, moved/captured home pieces provide a
+    // useful parity signal. The color with more board activity normally made
+    // the most recent move, so the other color is next.
+    const activity = openingActivity(snapshot.board);
+    const totalActivity = activity.w + activity.b;
+    const openingLike = snapshot.pieceCount >= 20 && totalActivity <= 24;
+    if (openingLike && activity.w !== activity.b) {
+      return {
+        turn: activity.w > activity.b ? 'b' : 'w',
+        source: 'opening-activity-parity',
+        confidence: Math.abs(activity.w - activity.b) <= 2 ? 0.86 : 0.72
+      };
+    }
+
+    // Auto-side detection already tells us which pieces belong to the local
+    // player. On a non-initial stable board, falling back to that side avoids
+    // deadlocking when the website exposes no turn label at all. The first
+    // observed visual move will immediately replace this with exact delta-based
+    // tracking.
+    if (hints.playerSide === 'w' || hints.playerSide === 'b') {
+      return { turn: hints.playerSide, source: 'player-side-bootstrap', confidence: 0.62 };
+    }
+    return { turn: null, source: '', confidence: 0 };
+  }
+
   function makeSnapshot(boardInput, extras = {}) {
     const board = Object.create(null);
     if (boardInput instanceof Map) {
@@ -407,6 +473,86 @@
     if (/^(b|black)$/.test(text.trim())) return 'b';
     if (/^(w|white)$/.test(text.trim())) return 'w';
     return null;
+  }
+
+  function playerSideFromText(value, allowBare = false) {
+    const text = cleanSignal(value).replace(/[’']/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!text) return null;
+    if (/\b(you are|you play|you re playing|playing as|your colou?r is|your side is|my colou?r is|my side is|assigned)\s+(white|w)\b/.test(text)) return 'w';
+    if (/\b(you are|you play|you re playing|playing as|your colou?r is|your side is|my colou?r is|my side is|assigned)\s+(black|b)\b/.test(text)) return 'b';
+    if (/\b(white|w)\s+(player|side)\s*\(?(you|me|self)\)?\b/.test(text)) return 'w';
+    if (/\b(black|b)\s+(player|side)\s*\(?(you|me|self)\)?\b/.test(text)) return 'b';
+    if (allowBare && /^(w|white|light)$/.test(text)) return 'w';
+    if (allowBare && /^(b|black|dark)$/.test(text)) return 'b';
+    return null;
+  }
+
+  function sideFromElement(element, allowBare = true) {
+    if (!element) return null;
+    const attributes = [
+      'data-player-color', 'data-player-side', 'data-user-color', 'data-user-side',
+      'data-my-color', 'data-my-side', 'data-perspective', 'data-orientation',
+      'data-color', 'data-side', 'aria-label', 'title'
+    ];
+    for (const name of attributes) {
+      const side = playerSideFromText(element.getAttribute?.(name), allowBare);
+      if (side) return side;
+    }
+    const className = typeof element.className === 'string' ? element.className : element.className?.baseVal;
+    const context = `${className || ''} ${element.textContent || ''}`;
+    return playerSideFromText(context, false);
+  }
+
+  function readPlayerSide(doc = document, snapshot = null) {
+    const explicitSelectors = [
+      '[data-player-color]', '[data-player-side]', '[data-user-color]', '[data-user-side]',
+      '[data-my-color]', '[data-my-side]', '[data-perspective]',
+      '[data-is-you="true"]', '[data-you="true"]', '.player.you', '.player.self',
+      '.player.me', '.player--you', '.player--self', '.bottom-player', '.player-bottom',
+      '.current-user', '.local-player'
+    ];
+    for (const selector of explicitSelectors) {
+      for (const element of doc.querySelectorAll?.(selector) || []) {
+        const side = sideFromElement(element, true);
+        if (side) return { side, source: selector, confidence: 1 };
+      }
+    }
+
+    const textSelectors = ['.player-label', '.player-name', '.game-status', '.status', '[aria-label]'];
+    for (const selector of textSelectors) {
+      for (const element of doc.querySelectorAll?.(selector) || []) {
+        const values = [element.getAttribute?.('aria-label'), element.textContent];
+        for (const value of values) {
+          const side = playerSideFromText(value, false);
+          if (side) return { side, source: `${selector}-text`, confidence: 0.98 };
+        }
+      }
+    }
+
+    const root = snapshot?.root;
+    if (root) {
+      const side = sideFromElement(root, true);
+      if (side) return { side, source: 'board-attributes', confidence: 0.9 };
+    }
+
+    if (snapshot?.elements) {
+      const interactive = { w: 0, b: 0 };
+      for (const [square, element] of snapshot.elements) {
+        const piece = snapshot.board?.[square];
+        if (!piece) continue;
+        const enabled = element.draggable === true
+          || element.getAttribute?.('draggable') === 'true'
+          || element.getAttribute?.('data-draggable') === 'true'
+          || element.getAttribute?.('aria-grabbed') === 'false';
+        if (enabled) interactive[colorOf(piece)]++;
+      }
+      if (interactive.w >= 2 && interactive.b === 0) return { side: 'w', source: 'interactive-white-pieces', confidence: 0.93 };
+      if (interactive.b >= 2 && interactive.w === 0) return { side: 'b', source: 'interactive-black-pieces', confidence: 0.93 };
+    }
+
+    if (snapshot?.orientation === 'black') return { side: 'b', source: 'board-orientation', confidence: 0.82 };
+    if (snapshot?.orientation === 'white') return { side: 'w', source: 'board-orientation', confidence: 0.82 };
+    return { side: null, source: '', confidence: 0 };
   }
 
   function readHints(doc = document, snapshot = null) {
@@ -520,6 +666,8 @@
   function createTracker() {
     let previous = null;
     let turn = null;
+    let turnSource = '';
+    let turnConfidence = 0;
     let rights = '';
     let enPassant = '-';
     let halfmove = 0;
@@ -532,7 +680,10 @@
         let transition = null;
         if (!previous) {
           rights = initialRights(snapshot);
-          turn = hints.turn || (snapshot.placement === START_PLACEMENT ? 'w' : null);
+          const inferred = inferInitialTurn(snapshot, hints);
+          turn = inferred.turn;
+          turnSource = inferred.source;
+          turnConfidence = inferred.confidence;
           if (!turn) throw new Error('The board was found, but the side to move could not be determined visually');
         } else if (snapshot.key !== previous.key) {
           if (snapshot.placement === START_PLACEMENT && previous.placement !== START_PLACEMENT) {
@@ -541,6 +692,8 @@
             halfmove = 0;
             fullmove = 1;
             turn = hints.turn || 'w';
+            turnSource = hints.turn ? (hints.turnSource || 'page-turn-hint') : 'new-game-reset';
+            turnConfidence = hints.turn ? 1 : 1;
             revision++;
             previous = snapshot;
             const fen = `${snapshot.placement} ${turn} ${rights} - 0 1`;
@@ -558,7 +711,8 @@
               pieceCount: snapshot.pieceCount,
               orientation: snapshot.orientation,
               confidence: snapshot.confidence,
-              turnSource: hints.turnSource || 'new-game-reset'
+              turnSource,
+              turnConfidence
             };
           }
           transition = inferMover(previous.board, snapshot.board);
@@ -580,7 +734,15 @@
           }
           if (mover === 'b') fullmove++;
           turn = opposite(mover);
+          turnSource = 'visual-move-delta';
+          turnConfidence = 1;
           revision++;
+        } else if ((hints.turn === 'w' || hints.turn === 'b') && turnSource === 'player-side-bootstrap') {
+          // A late page hint may safely refine the low-confidence bootstrap only
+          // while the board itself has not changed.
+          turn = hints.turn;
+          turnSource = hints.turnSource || 'page-turn-hint';
+          turnConfidence = 1;
         }
         previous = snapshot;
         const fen = `${snapshot.placement} ${turn} ${rights || '-'} ${enPassant} ${halfmove} ${fullmove}`;
@@ -598,12 +760,15 @@
           pieceCount: snapshot.pieceCount,
           orientation: snapshot.orientation,
           confidence: snapshot.confidence,
-          turnSource: hints.turnSource || (transition ? 'visual-move-delta' : snapshot.placement === START_PLACEMENT ? 'initial-position' : '')
+          turnSource,
+          turnConfidence
         };
       },
       reset() {
         previous = null;
         turn = null;
+        turnSource = '';
+        turnConfidence = 0;
         rights = '';
         enPassant = '-';
         halfmove = 0;
@@ -613,16 +778,20 @@
     };
   }
 
-  globalThis.VelocityVisualBoard = Object.freeze({
+  globalThis.VelocityVisualBoardV035 = Object.freeze({
     START_PLACEMENT,
     colorOf,
     pieceFromRaw,
     normalizeSquare,
     placementFromBoard,
     boardKey,
+    openingActivity,
+    inferInitialTurn,
     makeSnapshot,
     scan,
     readHints,
+    readPlayerSide,
+    playerSideFromText,
     createTracker,
     pointForSquare,
     pointToSquare,

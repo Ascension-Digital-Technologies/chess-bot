@@ -6,7 +6,7 @@ import vm from 'node:vm';
 const source = await readFile(new URL('../visual-board.js', import.meta.url), 'utf8');
 const context = vm.createContext({ console });
 vm.runInContext(source, context, { filename: 'visual-board.js' });
-const visual = context.VelocityVisualBoard;
+const visual = context.VelocityVisualBoardV035;
 
 function boardFromPlacement(placement) {
   const board = {};
@@ -108,6 +108,45 @@ test('detects a new initial board as a fresh game', () => {
   assert.equal(reset.turnSource, 'new-game-reset');
 });
 
+
+test('bootstraps Black to move after a visible White opening move without a turn label', () => {
+  const tracker = visual.createTracker();
+  let board = boardFromPlacement(visual.START_PLACEMENT);
+  board = move(board, 'e2', 'e4');
+  const state = tracker.update(visual.makeSnapshot(board, { orientation: 'black' }), { playerSide: 'b' });
+  assert.equal(state.turn, 'b');
+  assert.equal(state.turnSource, 'opening-activity-parity');
+  assert.ok(state.turnConfidence >= 0.8);
+});
+
+test('keeps White to move on an untouched board even when the local player is Black', () => {
+  const tracker = visual.createTracker();
+  const board = boardFromPlacement(visual.START_PLACEMENT);
+  const state = tracker.update(visual.makeSnapshot(board, { orientation: 'black' }), { playerSide: 'b' });
+  assert.equal(state.turn, 'w');
+  assert.equal(state.turnSource, 'initial-position');
+});
+
+test('uses detected player side as a nonfatal fallback for an unknown midgame turn', () => {
+  const tracker = visual.createTracker();
+  const board = boardFromPlacement('4k3/8/8/8/8/8/4P3/4K3');
+  const state = tracker.update(visual.makeSnapshot(board, { orientation: 'black' }), { playerSide: 'b' });
+  assert.equal(state.turn, 'b');
+  assert.equal(state.turnSource, 'player-side-bootstrap');
+});
+
+test('visual move deltas replace the low-confidence player-side bootstrap', () => {
+  const tracker = visual.createTracker();
+  let board = boardFromPlacement('4k3/8/8/8/8/8/4P3/4K3');
+  let state = tracker.update(visual.makeSnapshot(board, { orientation: 'black' }), { playerSide: 'b' });
+  assert.equal(state.turnSource, 'player-side-bootstrap');
+  board = move(board, 'e2', 'e3');
+  state = tracker.update(visual.makeSnapshot(board, { orientation: 'black' }), { playerSide: 'b' });
+  assert.equal(state.turn, 'b');
+  assert.equal(state.turnSource, 'visual-move-delta');
+  assert.equal(state.turnConfidence, 1);
+});
+
 test('scans a DOM-rendered visual board without any FEN source', () => {
   class FakeElement {
     constructor({ attrs = {}, className = '', rect, tagName = 'DIV', textContent = '' } = {}) {
@@ -175,7 +214,7 @@ test('scans a DOM-rendered visual board without any FEN source', () => {
     getComputedStyle: () => ({ display: 'block', visibility: 'visible', opacity: '1' })
   });
   vm.runInContext(source, scanContext, { filename: 'visual-board.js' });
-  const snapshot = scanContext.VelocityVisualBoard.scan(fakeDocument);
+  const snapshot = scanContext.VelocityVisualBoardV035.scan(fakeDocument);
   assert.equal(snapshot.placement, visual.START_PLACEMENT);
   assert.equal(snapshot.pieceCount, 32);
   assert.equal(snapshot.orientation, 'white');

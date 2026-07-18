@@ -1,7 +1,5 @@
 # Third-Party Notices
 
-## Velocity Chess 0.5.0
+Velocity Chess Browser Engine contains the bundled Velocity Chess engine source, distributed under the MIT License included in this repository.
 
-The extension bundles the Velocity Chess JavaScript engine supplied with this project. Its package metadata declares the MIT license.
-
-The engine remains in `engine/` as readable local extension code because Chrome Manifest V3 requires executable extension code to be packaged locally and forbids remotely hosted executable code.
+The project uses browser and Node.js platform APIs and does not bundle third-party runtime packages.

@@ -1,16 +1,25 @@
 (() => {
   'use strict';
-  if (globalThis.__VELOCITY_CHESS_CONTENT_INSTALLED__) return;
-  globalThis.__VELOCITY_CHESS_CONTENT_INSTALLED__ = true;
+  const CONTROLLER_KEY = '__VELOCITY_CHESS_CONTROLLER_V035__';
+  const previousController = globalThis[CONTROLLER_KEY];
+  if (previousController && typeof previousController.dispose === 'function') {
+    try { previousController.dispose(); } catch (_) {}
+  }
 
-  const REQUEST_EVENT = 'VELOCITY_CHESS_EXTENSION_REQUEST';
-  const RESPONSE_EVENT = 'VELOCITY_CHESS_EXTENSION_RESPONSE';
+  const REQUEST_EVENT = 'VELOCITY_CHESS_EXTENSION_REQUEST_V035';
+  const RESPONSE_EVENT = 'VELOCITY_CHESS_EXTENSION_RESPONSE_V035';
+  const humanizer = globalThis.VelocityHumanizer;
+  if (!humanizer) throw new Error('Velocity humanization module was not loaded');
+
   const session = {
     running: false,
     generation: 0,
     channel: '',
     settings: null,
+    timingMemory: {},
     lastProcessedPosition: '',
+    detectedSide: '',
+    detectedSideSource: '',
     status: 'Idle',
     lastError: ''
   };
@@ -32,7 +41,7 @@
     });
   }
 
-  window.addEventListener(RESPONSE_EVENT, (event) => {
+  function handleBridgeResponse(event) {
     let response;
     try { response = JSON.parse(String(event.detail || '')); } catch { return; }
     if (!response || response.channel !== session.channel) return;
@@ -42,46 +51,49 @@
     clearTimeout(waiter.timeout);
     if (response.ok) waiter.resolve(response.result);
     else waiter.reject(new Error(response.error || 'Unknown page bridge error'));
-  });
+  }
+
+  window.addEventListener(RESPONSE_EVENT, handleBridgeResponse);
 
   function normalizeSettings(input = {}) {
     const minDelayMs = Math.max(100, Math.min(10000, Number(input.minDelayMs) || 450));
     const maxDelayMs = Math.max(minDelayMs, Math.min(15000, Number(input.maxDelayMs) || 1800));
+    const dragMinMs = Math.max(120, Math.min(1800, Number(input.dragMinMs) || 260));
+    const dragMaxMs = Math.max(dragMinMs, Math.min(2200, Number(input.dragMaxMs) || 620));
     return {
-      side: ['w', 'b', 'both'].includes(input.side) ? input.side : 'b',
+      matchMode: ['1m', '3m', '5m', '10m', 'custom'].includes(input.matchMode) ? input.matchMode : '5m',
+      side: ['auto', 'w', 'b', 'both'].includes(input.side) ? input.side : 'auto',
       maxDepth: Math.max(1, Math.min(12, Number(input.maxDepth) || 4)),
       moveTimeMs: Math.max(25, Math.min(15000, Number(input.moveTimeMs) || 1000)),
       minDelayMs,
       maxDelayMs,
-      dragMinMs: Math.max(120, Math.min(1200, Number(input.dragMinMs) || 260)),
-      dragMaxMs: Math.max(120, Math.min(1500, Number(input.dragMaxMs) || 620))
+      dragMinMs,
+      dragMaxMs,
+      humanize: input.humanize !== false,
+      varyMoveTiming: input.varyMoveTiming !== false
     };
+  }
+
+  function resolvePlayingSide(state) {
+    if (session.settings.side !== 'auto') return session.settings.side;
+    if (session.detectedSide === 'w' || session.detectedSide === 'b') return session.detectedSide;
+    if (state.playerSide === 'w' || state.playerSide === 'b') {
+      session.detectedSide = state.playerSide;
+      session.detectedSideSource = state.playerSideSource || 'visual-board';
+      return session.detectedSide;
+    }
+    return null;
   }
 
   function shouldPlay(turn, side) {
     return side === 'both' || side === turn;
   }
 
-  function randomBetween(min, max) {
-    return min + Math.random() * Math.max(0, max - min);
-  }
-
-  function humanTargetDelay(state, result, settings) {
-    let target = randomBetween(settings.minDelayMs, settings.maxDelayMs);
-    const legal = Number(result.legalMoves) || 0;
-    const fullmove = Number(state.fullmove) || 1;
-    if (legal <= 1) target *= 0.4;
-    else if (legal >= 30) target *= 1.25;
-    if (fullmove <= 8) target *= 0.72;
-    if (Math.abs(Number(result.score) || 0) < 35) target *= 1.08;
-    return Math.max(0, Math.round(target - (Number(result.elapsedMs) || 0)));
-  }
-
   async function readState() {
     return bridge('GET_STATE', {}, 3500);
   }
 
-  async function waitForPositionChange(originalKey, generation, timeoutMs = 7000) {
+  async function waitForPositionChange(originalKey, generation, timeoutMs = 8000) {
     const deadline = Date.now() + timeoutMs;
     while (session.running && generation === session.generation && Date.now() < deadline) {
       await sleep(180);
@@ -95,53 +107,56 @@
     while (session.running && generation === session.generation) {
       try {
         const state = await readState();
-        session.status = `Watching ${state.turn === 'w' ? 'White' : 'Black'} to move`;
+        const playingSide = resolvePlayingSide(state);
+        if (!playingSide) {
+          session.status = 'Detecting your side from the visual board…';
+          await sleep(250);
+          continue;
+        }
+        const sideLabel = playingSide === 'both' ? 'both sides' : playingSide === 'w' ? 'White' : 'Black';
+        const autoLabel = session.settings.side === 'auto' ? `Auto-detected ${sideLabel}` : `Playing ${sideLabel}`;
+        session.status = `${autoLabel} · ${state.turn === 'w' ? 'White' : 'Black'} to move · ${session.settings.matchMode}`;
         if (state.gameOver) {
           session.running = false;
           session.status = 'Game over';
           break;
         }
-        if (!shouldPlay(state.turn, session.settings.side) || state.positionKey === session.lastProcessedPosition) {
+        if (!shouldPlay(state.turn, playingSide) || state.positionKey === session.lastProcessedPosition) {
           await sleep(250);
           continue;
         }
 
         session.status = 'Velocity is thinking…';
-        const reply = await chrome.runtime.sendMessage({
-          type: 'VELOCITY_ANALYZE',
-          fen: state.fen,
-          options: {
-            maxDepth: session.settings.maxDepth,
-            moveTimeMs: session.settings.moveTimeMs,
-            hashBits: 18
-          }
+        const engine = globalThis.VelocityChessEngine;
+        if (!engine || typeof engine.analyzeFen !== 'function') {
+          throw new Error('Velocity engine bundle was not loaded');
+        }
+        const result = engine.analyzeFen(state.fen, {
+          maxDepth: session.settings.maxDepth,
+          moveTimeMs: session.settings.moveTimeMs,
+          hashBits: 18
         });
-        if (!reply?.ok) throw new Error(reply?.error || 'Velocity engine request failed');
-        const result = reply.result;
         if (!result.move) {
           session.running = false;
           session.status = 'No legal move';
           break;
         }
 
-        const delay = humanTargetDelay(state, result, session.settings);
-        session.status = `Playing ${result.move} after ${delay} ms`;
-        await sleep(delay);
+        const timing = humanizer.chooseMoveDelay(state, result, session.settings, session.timingMemory);
+        const behavior = humanizer.createMoveBehavior(session.settings, session.timingMemory);
+        session.status = `Playing ${result.move} after ${timing.waitMs} ms`;
+        await sleep(timing.waitMs);
         if (!session.running || generation !== session.generation) break;
 
         const latest = await readState();
         if (latest.positionKey !== state.positionKey || latest.turn !== state.turn) continue;
 
-        const dragDuration = Math.round(randomBetween(session.settings.dragMinMs, session.settings.dragMaxMs));
         session.lastProcessedPosition = state.positionKey;
-        await bridge('PLAY_MOVE', {
-          move: result.move,
-          behavior: { durationMs: dragDuration }
-        }, 10000);
+        await bridge('PLAY_MOVE', { move: result.move, behavior }, 12000);
         await waitForPositionChange(state.positionKey, generation);
         session.lastError = '';
         session.status = `Played ${result.move} · depth ${result.depth} · ${Number(result.nodes || 0).toLocaleString()} nodes`;
-        await sleep(220);
+        await sleep(session.settings.humanize ? behavior.releaseMs : 120);
       } catch (error) {
         session.lastError = error instanceof Error ? error.message : String(error);
         session.status = `Paused by error: ${session.lastError}`;
@@ -150,38 +165,58 @@
     }
   }
 
-  chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-    if (message?.type === 'VELOCITY_START') {
-      session.running = false;
-      session.generation++;
-      session.channel = String(message.channel || '');
-      session.settings = normalizeSettings(message.settings);
-      session.lastProcessedPosition = '';
-      session.lastError = '';
-      session.running = true;
-      session.status = 'Starting…';
-      const generation = session.generation;
-      void run(generation);
-      sendResponse({ ok: true });
-      return false;
+  function startController(channel, inputSettings = {}) {
+    session.running = false;
+    session.generation++;
+    session.channel = String(channel || '');
+    session.settings = normalizeSettings(inputSettings);
+    session.timingMemory = {};
+    session.lastProcessedPosition = '';
+    session.detectedSide = '';
+    session.detectedSideSource = '';
+    session.lastError = '';
+    session.running = true;
+    session.status = 'Starting…';
+    const generation = session.generation;
+    void run(generation);
+    return { ok: true };
+  }
+
+  function stopController() {
+    session.running = false;
+    session.generation++;
+    session.status = 'Stopped';
+    return { ok: true };
+  }
+
+  function controllerStatus() {
+    return {
+      ok: true,
+      running: session.running,
+      status: session.status,
+      error: session.lastError,
+      settings: session.settings,
+      detectedSide: session.detectedSide,
+      detectedSideSource: session.detectedSideSource
+    };
+  }
+
+  function disposeController() {
+    stopController();
+    window.removeEventListener(RESPONSE_EVENT, handleBridgeResponse);
+    for (const waiter of pending.values()) {
+      clearTimeout(waiter.timeout);
+      try { waiter.reject(new Error('Velocity page controller was replaced')); } catch (_) {}
     }
-    if (message?.type === 'VELOCITY_STOP') {
-      session.running = false;
-      session.generation++;
-      session.status = 'Stopped';
-      sendResponse({ ok: true });
-      return false;
-    }
-    if (message?.type === 'VELOCITY_STATUS') {
-      sendResponse({
-        ok: true,
-        running: session.running,
-        status: session.status,
-        error: session.lastError,
-        settings: session.settings
-      });
-      return false;
-    }
-    return undefined;
+    pending.clear();
+    if (globalThis[CONTROLLER_KEY] === controller) delete globalThis[CONTROLLER_KEY];
+  }
+
+  const controller = Object.freeze({
+    start: startController,
+    stop: stopController,
+    status: controllerStatus,
+    dispose: disposeController
   });
+  globalThis[CONTROLLER_KEY] = controller;
 })();

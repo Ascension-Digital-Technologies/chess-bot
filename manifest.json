@@ -1,20 +1,15 @@
 {
   "manifest_version": 3,
-  "name": "Velocity Chess Web Player",
-  "version": "0.2.0",
-  "description": "Visually reads an authorized webpage chessboard, runs Velocity Chess locally, and plays through the board UI.",
+  "name": "Velocity Chess Browser Engine",
+  "version": "0.3.5",
+  "description": "Local chess engine that reads visual browser boards and plays through humanized pointer movement, automatic side detection, and match-speed presets.",
   "minimum_chrome_version": "102",
   "permissions": [
     "activeTab",
-    "scripting",
-    "storage"
+    "scripting"
   ],
-  "background": {
-    "service_worker": "background.js",
-    "type": "module"
-  },
   "action": {
-    "default_title": "Velocity Chess Web Player",
+    "default_title": "Velocity Chess Browser Engine",
     "default_popup": "popup.html"
   }
 }

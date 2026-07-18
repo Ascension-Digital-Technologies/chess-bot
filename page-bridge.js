@@ -1,20 +1,24 @@
 (() => {
   'use strict';
-  if (globalThis.__VELOCITY_CHESS_PAGE_BRIDGE_INSTALLED__) return;
-  globalThis.__VELOCITY_CHESS_PAGE_BRIDGE_INSTALLED__ = true;
+  if (globalThis.__VELOCITY_CHESS_PAGE_BRIDGE_INSTALLED_V035__) return;
+  globalThis.__VELOCITY_CHESS_PAGE_BRIDGE_INSTALLED_V035__ = true;
 
-  const REQUEST_EVENT = 'VELOCITY_CHESS_EXTENSION_REQUEST';
-  const RESPONSE_EVENT = 'VELOCITY_CHESS_EXTENSION_RESPONSE';
-  const visual = globalThis.VelocityVisualBoard;
+  const REQUEST_EVENT = 'VELOCITY_CHESS_EXTENSION_REQUEST_V035';
+  const RESPONSE_EVENT = 'VELOCITY_CHESS_EXTENSION_RESPONSE_V035';
+  const visual = globalThis.VelocityVisualBoardV035;
+  const humanizer = globalThis.VelocityHumanizer;
   if (!visual) throw new Error('Velocity visual board reader was not loaded');
+  if (!humanizer) throw new Error('Velocity humanization module was not loaded');
 
   const tracker = visual.createTracker();
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   let latestSnapshot = null;
   let latestState = null;
+  let cursorPoint = null;
+  let cursorElement = null;
 
   function currentChannel() {
-    return String(globalThis.__VELOCITY_CHESS_EXTENSION_CHANNEL__ || '');
+    return String(globalThis.__VELOCITY_CHESS_EXTENSION_CHANNEL_V035__ || '');
   }
 
   function adapterHints() {
@@ -44,12 +48,26 @@
     const snapshot = await stableSnapshot();
     const domHints = visual.readHints(document, snapshot);
     const customHints = adapterHints();
+    const customSide = customHints.playerSide === 'w' || customHints.playerSide === 'b'
+      ? customHints.playerSide
+      : customHints.side === 'w' || customHints.side === 'b' ? customHints.side : null;
+    const detectedSide = customSide
+      ? { side: customSide, source: 'VelocityChessAdapter.getVisualHints', confidence: 1 }
+      : visual.readPlayerSide(document, snapshot);
     latestSnapshot = snapshot;
-    latestState = tracker.update(snapshot, {
+    const trackedState = tracker.update(snapshot, {
       turn: customHints.turn === 'w' || customHints.turn === 'b' ? customHints.turn : domHints.turn,
       turnSource: customHints.turn ? 'VelocityChessAdapter.getVisualHints' : domHints.turnSource,
+      playerSide: detectedSide.side,
+      playerSideSource: detectedSide.source,
       gameOver: Boolean(customHints.gameOver || domHints.gameOver)
     });
+    latestState = {
+      ...trackedState,
+      playerSide: detectedSide.side,
+      playerSideSource: detectedSide.source,
+      playerSideConfidence: detectedSide.confidence
+    };
     return latestState;
   }
 
@@ -90,17 +108,27 @@
 
   function mouse(type, point, buttons = 0) {
     return new MouseEvent(type, {
-      bubbles: true,
-      cancelable: true,
-      composed: true,
-      view: window,
-      clientX: point.x,
-      clientY: point.y,
-      screenX: point.x,
-      screenY: point.y,
-      button: 0,
-      buttons
+      bubbles: true, cancelable: true, composed: true, view: window,
+      clientX: point.x, clientY: point.y, screenX: point.x, screenY: point.y,
+      button: 0, buttons
     });
+  }
+
+  function pointer(type, point, buttons = 0) {
+    if (typeof PointerEvent !== 'function') return null;
+    return new PointerEvent(type, {
+      bubbles: true, cancelable: true, composed: true, view: window,
+      pointerId: 8173, pointerType: 'mouse', isPrimary: true,
+      clientX: point.x, clientY: point.y, screenX: point.x, screenY: point.y,
+      button: 0, buttons
+    });
+  }
+
+  function emit(element, type, point, buttons) {
+    const pointerType = ({ mouseover: 'pointerover', mouseout: 'pointerout', mousedown: 'pointerdown', mousemove: 'pointermove', mouseup: 'pointerup', click: 'pointerup' })[type];
+    const pointerEvent = pointerType ? pointer(pointerType, point, buttons) : null;
+    if (pointerEvent) element.dispatchEvent(pointerEvent);
+    element.dispatchEvent(mouse(type, point, buttons));
   }
 
   function createTransfer(from) {
@@ -113,11 +141,7 @@
     } catch (_) {
       const values = new Map([['text/plain', from]]);
       return {
-        effectAllowed: 'move',
-        dropEffect: 'move',
-        files: [],
-        items: [],
-        types: ['text/plain'],
+        effectAllowed: 'move', dropEffect: 'move', files: [], items: [], types: ['text/plain'],
         setData(type, value) { values.set(type, String(value)); },
         getData(type) { return values.get(type) || ''; },
         clearData(type) { if (type) values.delete(type); else values.clear(); }
@@ -128,14 +152,8 @@
   function drag(type, point, transfer) {
     try {
       return new DragEvent(type, {
-        bubbles: true,
-        cancelable: true,
-        composed: true,
-        view: window,
-        clientX: point.x,
-        clientY: point.y,
-        screenX: point.x,
-        screenY: point.y,
+        bubbles: true, cancelable: true, composed: true, view: window,
+        clientX: point.x, clientY: point.y, screenX: point.x, screenY: point.y,
         dataTransfer: transfer
       });
     } catch (_) {
@@ -149,30 +167,88 @@
     }
   }
 
-  function pointer(type, point, buttons = 0) {
-    if (typeof PointerEvent !== 'function') return null;
-    return new PointerEvent(type, {
-      bubbles: true,
-      cancelable: true,
-      composed: true,
-      view: window,
-      pointerId: 1,
-      pointerType: 'mouse',
-      isPrimary: true,
-      clientX: point.x,
-      clientY: point.y,
-      screenX: point.x,
-      screenY: point.y,
-      button: 0,
-      buttons
+  function ensureCursor() {
+    if (cursorElement?.isConnected) return cursorElement;
+    const cursor = document.createElement('div');
+    cursor.id = 'velocity-human-cursor-v032';
+    Object.assign(cursor.style, {
+      position: 'fixed', left: '0', top: '0', width: '15px', height: '20px', zIndex: '2147483647',
+      pointerEvents: 'none', opacity: '0', transform: 'translate(-2px, -2px)',
+      transition: 'opacity 90ms ease', filter: 'drop-shadow(0 1px 2px rgba(0,0,0,.65))'
     });
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('width', '15');
+    svg.setAttribute('height', '20');
+    svg.setAttribute('viewBox', '0 0 15 20');
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', 'M1 1L1 16L5.2 12.2L8.1 18.5L11 17.1L8.1 11.2L14 10.7Z');
+    path.setAttribute('fill', 'white');
+    path.setAttribute('stroke', '#111827');
+    path.setAttribute('stroke-width', '1.2');
+    path.setAttribute('stroke-linejoin', 'round');
+    svg.appendChild(path);
+    cursor.appendChild(svg);
+    (document.documentElement || document.body).appendChild(cursor);
+    cursorElement = cursor;
+    return cursor;
   }
 
-  function emit(element, type, point, buttons) {
-    const pointerType = ({ mouseover: 'pointerover', mousedown: 'pointerdown', mousemove: 'pointermove', mouseup: 'pointerup' })[type];
-    const pointerEvent = pointerType ? pointer(pointerType, point, buttons) : null;
-    if (pointerEvent) element.dispatchEvent(pointerEvent);
-    element.dispatchEvent(mouse(type, point, buttons));
+  function displayCursor(point, visible) {
+    const cursor = ensureCursor();
+    cursor.style.left = `${point.x}px`;
+    cursor.style.top = `${point.y}px`;
+    cursor.style.opacity = visible ? '0.94' : '0';
+    cursorPoint = { x: point.x, y: point.y };
+  }
+
+  async function moveAlongPath(start, end, behavior, buttons = 0, transfer = null) {
+    const durationMs = Math.max(20, Number(behavior.durationMs) || 300);
+    const points = humanizer.buildPath(start, end, { ...behavior, durationMs });
+    const stepMs = durationMs / Math.max(1, points.length);
+    let previousOver = null;
+    for (const point of points) {
+      const over = document.elementFromPoint(point.x, point.y) || document;
+      displayCursor(point, Boolean(behavior.showCursor));
+      emit(over, 'mousemove', point, buttons);
+      if (transfer) {
+        if (over !== previousOver) {
+          if (previousOver) previousOver.dispatchEvent(drag('dragleave', point, transfer));
+          over.dispatchEvent(drag('dragenter', point, transfer));
+          previousOver = over;
+        }
+        over.dispatchEvent(drag('dragover', point, transfer));
+      }
+      await sleep(stepMs);
+    }
+  }
+
+  function initialCursorPoint(target) {
+    if (cursorPoint) return cursorPoint;
+    const angle = Math.random() * Math.PI * 2;
+    const radius = 45 + Math.random() * 95;
+    return {
+      x: Math.max(4, Math.min(innerWidth - 4, target.x + Math.cos(angle) * radius)),
+      y: Math.max(4, Math.min(innerHeight - 4, target.y + Math.sin(angle) * radius))
+    };
+  }
+
+  async function approachSource(piece, start, behavior) {
+    if (!behavior.humanize) return;
+    const origin = initialCursorPoint(start);
+    displayCursor(origin, Boolean(behavior.showCursor));
+    await moveAlongPath(origin, start, {
+      ...behavior,
+      durationMs: behavior.approachMs,
+      bendRatio: Number(behavior.bendRatio) * 0.75,
+      pathJitterPx: Number(behavior.pathJitterPx) * 0.8
+    });
+    emit(piece, 'mouseover', start, 0);
+    await sleep(Number(behavior.hoverMs) || 0);
+    if (Number(behavior.microCorrections) > 0) {
+      const correction = { x: start.x + (Math.random() - 0.5) * 5, y: start.y + (Math.random() - 0.5) * 5 };
+      await moveAlongPath(start, correction, { ...behavior, durationMs: 35, bendRatio: 0, pathJitterPx: 0 });
+      await moveAlongPath(correction, start, { ...behavior, durationMs: 42, bendRatio: 0, pathJitterPx: 0 });
+    }
   }
 
   async function humanDrag(from, to, behavior = {}) {
@@ -182,52 +258,49 @@
     const start = pointFor(piece);
     const end = squarePoint(to);
     const target = squareTarget(to);
-    const duration = Math.max(120, Math.min(1200, Number(behavior.durationMs) || 420));
-    const steps = Math.max(7, Math.min(30, Math.round(duration / 28)));
-    const bend = (Math.random() - 0.5) * Math.min(45, Math.abs(end.x - start.x) + Math.abs(end.y - start.y));
-
     const transfer = createTransfer(from);
-    emit(piece, 'mouseover', start, 0);
+
+    await approachSource(piece, start, behavior);
     emit(piece, 'mousedown', start, 1);
     piece.dispatchEvent(drag('dragstart', start, transfer));
-    await sleep(35 + Math.random() * 55);
-    let previousOver = null;
+    await sleep(Math.max(18, Number(behavior.holdMs) || 35));
 
-    for (let index = 1; index <= steps; index++) {
-      const t = index / steps;
-      const ease = t * t * (3 - 2 * t);
-      const arc = Math.sin(Math.PI * t) * bend;
-      const jitter = index === steps ? 0 : (Math.random() - 0.5) * 2.4;
-      const point = {
-        x: start.x + (end.x - start.x) * ease + arc * 0.18 + jitter,
-        y: start.y + (end.y - start.y) * ease - arc * 0.12 + jitter
-      };
-      const over = document.elementFromPoint(point.x, point.y) || document;
-      emit(over, 'mousemove', point, 1);
-      if (over !== previousOver) {
-        if (previousOver) previousOver.dispatchEvent(drag('dragleave', point, transfer));
-        over.dispatchEvent(drag('dragenter', point, transfer));
-        previousOver = over;
-      }
-      over.dispatchEvent(drag('dragover', point, transfer));
-      await sleep(duration / steps);
+    let dragEnd = end;
+    const overshoot = Number(behavior.overshootPx) || 0;
+    if (behavior.humanize && overshoot > 0) {
+      const dx = end.x - start.x;
+      const dy = end.y - start.y;
+      const length = Math.max(1, Math.hypot(dx, dy));
+      dragEnd = { x: end.x + dx / length * overshoot, y: end.y + dy / length * overshoot };
     }
+    await moveAlongPath(start, dragEnd, behavior, 1, transfer);
+    if (dragEnd.x !== end.x || dragEnd.y !== end.y) {
+      await moveAlongPath(dragEnd, end, { ...behavior, durationMs: 45 + Math.random() * 45, bendRatio: 0, pathJitterPx: 0 }, 1, transfer);
+    }
+    await sleep(Math.max(0, Number(behavior.destinationPauseMs) || 0));
     target.dispatchEvent(drag('dragover', end, transfer));
     target.dispatchEvent(drag('drop', end, transfer));
     piece.dispatchEvent(drag('dragend', end, transfer));
     emit(target, 'mouseup', end, 0);
-    await sleep(180);
+    await sleep(Math.max(25, Number(behavior.releaseMs) || 90));
+    if (behavior.showCursor) displayCursor(end, false);
   }
 
-  async function clickMove(from, to) {
+  async function clickMove(from, to, behavior = {}) {
     await readPageState();
     const source = sourcePiece(from) || explicitSquareElement(from) || squareTarget(from);
     const target = explicitSquareElement(to) || squareTarget(to);
     const sourcePoint = squarePoint(from);
     const targetPoint = squarePoint(to);
-    emit(source, 'click', sourcePoint, 0);
-    await sleep(90 + Math.random() * 120);
-    emit(target, 'click', targetPoint, 0);
+    await approachSource(source, sourcePoint, behavior);
+    emit(source, 'mousedown', sourcePoint, 1);
+    await sleep(Math.max(25, Number(behavior.holdMs) || 50));
+    emit(source, 'mouseup', sourcePoint, 0);
+    source.dispatchEvent(mouse('click', sourcePoint, 0));
+    await sleep(Math.max(50, Number(behavior.hoverMs) || 95));
+    if (behavior.humanize) await moveAlongPath(sourcePoint, targetPoint, { ...behavior, durationMs: Math.max(120, Number(behavior.durationMs) * 0.75) });
+    target.dispatchEvent(mouse('click', targetPoint, 0));
+    if (behavior.showCursor) displayCursor(targetPoint, false);
   }
 
   async function playMove(payload) {
@@ -236,23 +309,24 @@
     const from = uci.slice(0, 2);
     const to = uci.slice(2, 4);
     const promotion = uci[4] || 'q';
+    const behavior = payload.behavior || {};
 
     if (globalThis.VelocityChessAdapter && typeof globalThis.VelocityChessAdapter.playMove === 'function') {
-      await globalThis.VelocityChessAdapter.playMove({ from, to, promotion, uci, behavior: payload.behavior || {} });
+      await globalThis.VelocityChessAdapter.playMove({ from, to, promotion, uci, behavior });
       return { method: 'VelocityChessAdapter' };
     }
 
     const before = (await readPageState()).positionKey;
-    await humanDrag(from, to, payload.behavior || {});
-    await sleep(300);
+    await humanDrag(from, to, behavior);
+    await sleep(260);
     let after = '';
     try { after = (await readPageState()).positionKey; } catch (_) {}
-    if (after && after !== before) return { method: 'visual-human-drag' };
+    if (after && after !== before) return { method: behavior.humanize ? 'humanized-visual-drag' : 'visual-drag' };
 
-    await clickMove(from, to);
-    await sleep(350);
+    await clickMove(from, to, behavior);
+    await sleep(320);
     try { after = (await readPageState()).positionKey; } catch (_) {}
-    if (after && after !== before) return { method: 'visual-click-click' };
+    if (after && after !== before) return { method: behavior.humanize ? 'humanized-click-click' : 'visual-click-click' };
 
     if (typeof globalThis.onDrop === 'function') {
       const result = globalThis.onDrop(from, to);

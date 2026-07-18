@@ -1,4 +1,4 @@
-# Velocity Chess Web Player allow list
+# Velocity Chess Browser Engine allowlist
 #
 # The extension is fail-closed: it will not run on a page unless its complete
 # URL matches one of the patterns below. Edit this file before loading the

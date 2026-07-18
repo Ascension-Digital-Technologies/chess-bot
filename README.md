@@ -1,94 +1,210 @@
-# Velocity Chess Visual Web Player
+# Velocity Chess Browser Engine
 
-A standalone Chrome Manifest V3 extension that **reads the rendered chessboard visually from the webpage DOM**, reconstructs the position locally, runs Velocity Chess locally, and interacts only with explicitly authorized webpages.
+A local-first chess engine that understands browser-rendered chessboards visually and interacts with them through natural, humanized pointer movement.
 
-## What changed in v0.2.0
+Velocity Chess Browser Engine reconstructs a chess position from the page's rendered squares and pieces, detects the player's side, searches for a move locally, and plays through the same visible board controls a person would use. It does not require FEN, a chess API, a remote server, or access to the website's internal game engine.
 
-The webpage no longer needs to expose FEN, a JavaScript game object, or an engine API. The extension now:
+> Use only on websites you own or are explicitly authorized to automate.
 
-- locates the visible chessboard automatically;
-- identifies pieces from DOM attributes, classes, image names, accessible labels, or Unicode symbols;
-- maps pieces to squares from square labels or their physical position inside the board;
-- detects white/black board orientation;
-- reconstructs an internal engine position from the visual layout;
-- tracks move-to-move visual changes to preserve turn, castling rights, en passant, and move counters;
-- drags or clicks pieces using the visible square coordinates.
+## Highlights
 
-The generated FEN exists only as a private internal interchange format for the bundled Velocity engine. **Your webpage does not need to provide FEN.**
+- **Visual board reconstruction** — reads common DOM-rendered chessboards directly from squares, piece elements, labels, classes, images, and coordinates.
+- **Local chess engine** — move generation, evaluation, search, hashing, and transposition tables run entirely inside the extension.
+- **Automatic side detection** — identifies whether the local player is White or Black from page signals, interactivity, and board orientation.
+- **Stateful turn tracking** — combines visible turn hints, opening-state inference, and exact board deltas.
+- **Humanized interaction** — curved movement, hover pauses, drag arcs, micro-corrections, destination hesitation, and varied release timing.
+- **Variable move cadence** — optionally gives every move a distinct thinking and interaction profile.
+- **Match presets** — tuned modes for 1-minute, 3-minute, 5-minute, and 10-minute games.
+- **Strict allowlist** — activation is restricted by `allowed_sites.txt` and temporary `activeTab` access.
+- **No remote runtime** — no API, cloud engine, telemetry, background worker, or extension message bus.
 
-## Important history rule
+## How it works
 
-A single visual frame cannot prove whether a king or rook moved earlier and returned, or whether en passant is currently legal. For complete chess history, start the extension at the beginning of the game. It then watches every visual move and maintains those rights correctly.
+```text
+Rendered chessboard
+       │
+       ▼
+Visual board reader
+  ├─ finds squares and pieces
+  ├─ resolves orientation
+  ├─ detects the player's side
+  └─ tracks board changes
+       │
+       ▼
+Position reconstruction
+  ├─ piece placement
+  ├─ side to move
+  ├─ castling history
+  └─ en-passant history
+       │
+       ▼
+Velocity Chess engine
+  ├─ legal move generation
+  ├─ evaluation
+  ├─ alpha-beta search
+  ├─ quiescence search
+  └─ transposition table
+       │
+       ▼
+Humanized browser interaction
+  ├─ approach and hover
+  ├─ mouse down / selection
+  ├─ curved drag path
+  └─ release / click fallback
+```
 
-When started from a non-initial position, it conservatively disables castling unless history is known. The page must visibly indicate whose turn it is through a turn label, active clock, `data-turn`-style attribute, or draggable pieces.
+## Supported boards
 
-## Supported visual board styles
+The visual reader supports common DOM-based board implementations, including:
 
-The detector supports common DOM-rendered boards, including:
-
-- Chessboard.js square classes such as `.square-e4`;
+- algebraic classes such as `.square-e4`;
 - numeric square classes such as `.square-52`;
-- elements with `data-square="e4"`;
-- positioned piece elements inside a square board;
-- piece labels such as `wP`, `black-knight`, `white queen`, image filenames, and Unicode chess symbols;
-- white- and black-oriented boards.
+- `data-square`, `data-cell`, and `data-coord` attributes;
+- absolutely positioned piece elements;
+- piece identity from classes, image filenames, accessible labels, text, and Unicode symbols;
+- White- and Black-oriented boards;
+- drag-and-drop and click-to-move interfaces.
 
-A board drawn as one opaque `<canvas>` or a single screenshot is not DOM-readable. That board should expose piece elements or square overlays for reliable operation.
+A chessboard rendered as one opaque `<canvas>` cannot be reconstructed from the DOM alone. Canvas-based sites need accessible overlays or a small page adapter.
 
-## Optional adapter
+## Humanization
 
-No adapter is required. A webpage may optionally provide move submission or visual hints without exposing FEN:
+Humanization affects how a move is performed, not which move the engine selects.
+
+- curved approach paths;
+- variable source-square hover time;
+- mouse-down and selection holds;
+- subtle aiming corrections;
+- natural drag curvature;
+- occasional controlled overshoot and correction;
+- destination hesitation;
+- varied release timing;
+- visible simulated cursor overlay.
+
+The **Different time every move** option independently varies thinking, hovering, holding, dragging, and releasing while avoiding near-identical consecutive timing profiles.
+
+The extension cannot move the operating system's physical cursor. It renders a local cursor overlay and dispatches pointer, mouse, and HTML5 drag/drop events to the board.
+
+## Match modes
+
+| Mode | Intended pace | Default engine budget | Interaction style |
+|---|---|---:|---|
+| 1m | Bullet | 180 ms | Compact decisions and fast drags |
+| 3m | Blitz | 450 ms | Short, varied pauses |
+| 5m | Blitz | 800 ms | Balanced strength and pacing |
+| 10m | Rapid | 1300 ms | Deeper search and calmer movement |
+
+Advanced controls can override search depth, search time, thinking delay, and movement duration.
+
+## Installation
+
+1. Clone or download this repository.
+2. Add your authorized website to `allowed_sites.txt`.
+3. Open `chrome://extensions`.
+4. Enable **Developer mode**.
+5. Select **Load unpacked**.
+6. Choose the repository root.
+7. Refresh the chess page, open the extension, and press **Start**.
+
+Example allowlist:
+
+```text
+https://chess.example.com/*
+http://localhost:8080/*
+```
+
+After editing `allowed_sites.txt`, reload the extension from `chrome://extensions`.
+
+## Optional page adapter
+
+Most DOM-rendered boards work without integration. A website can optionally provide stronger visual hints or its own move submission function:
 
 ```js
 window.VelocityChessAdapter = {
   getVisualHints() {
     return {
-      turn: currentPlayer === 'black' ? 'b' : 'w',
+      turn: currentPlayer === "black" ? "b" : "w",
+      playerSide: localPlayerColor === "black" ? "b" : "w",
       gameOver: Boolean(gameFinished)
     };
   },
+
   async playMove({ from, to, promotion }) {
     await submitMove({ from, to, promotion });
   }
 };
 ```
 
-## Security model
+## Project structure
 
-- No Venom runtime, API, server, or remote engine connection.
-- No broad host permissions.
-- `activeTab` grants temporary access only after the user presses **Start**.
-- `allowed_sites.txt` is checked before script injection.
-- Global patterns such as `https://*/*` are rejected.
-- All engine and visual-reader code is packaged locally with the extension.
+```text
+engine/                 Velocity Chess engine modules
+lib/                    Shared extension utilities
+tests/                  Node-based unit and regression tests
+.github/                CI and GitHub community files
+content-script.js       Page controller and engine orchestration
+visual-board.js         DOM board discovery and position tracking
+humanize.js             Pointer path and timing generation
+match-modes.js          Bullet, blitz, rapid, and custom presets
+page-bridge.js          Optional page-level adapter bridge
+popup.*                 Extension controls
+allowed_sites.txt       Explicit activation allowlist
+manifest.json           Chrome Manifest V3 definition
+```
 
-## Install
+## Development
 
-1. Edit `allowed_sites.txt` and add the exact production chess page or domain pattern.
-2. Open `chrome://extensions`.
-3. Enable **Developer mode**.
-4. Choose **Load unpacked**.
-5. Select this folder.
-6. Open an allowed chess page at the beginning of a game.
-7. Click the extension, choose settings, and press **Start**.
+Requirements:
 
-After changing `allowed_sites.txt`, press **Reload** on the extension card.
+- Node.js 20 or newer
+- Google Chrome or Chromium 102 or newer
 
-## Human-style timing
+Install and test:
 
-The extension varies thinking delay, cursor path, drag duration, opening response speed, and forced-move response speed. It does not intentionally weaken the selected Velocity move; lower the depth or search budget for a weaker player.
+```bash
+npm install
+npm test
+npm run check
+```
 
-## Development checks
+Individual commands:
 
 ```bash
 node --test tests/*.test.mjs
-node --check background.js
 node --check content-script.js
 node --check visual-board.js
+node --check humanize.js
+node --check match-modes.js
 node --check page-bridge.js
 node --check popup.js
 ```
 
+## Security and privacy
+
+- The engine and visual reader run locally.
+- No gameplay data is uploaded.
+- No telemetry is collected.
+- No background service worker is used.
+- No extension message bus or long-lived port is used.
+- No broad host permission is requested.
+- The active page is accessed only after an explicit user action.
+- `allowed_sites.txt` is checked before controller injection.
+- Global wildcard patterns are intentionally rejected.
+
+See [SECURITY.md](SECURITY.md) for reporting guidance and the supported security model.
+
+## Limitations
+
+- Start near the beginning of a game for reliable castling and en-passant history.
+- A single visual snapshot cannot reveal whether a king or rook moved earlier and returned.
+- Heavily animated boards may require a brief stabilization period.
+- Canvas-only boards require accessible overlays or an adapter.
+- Site markup changes may require a new board detector profile.
+
+## Contributing
+
+Bug reports, board compatibility improvements, tests, and performance work are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
+
 ## License
 
-The bundled Velocity Chess source is MIT licensed. Use this extension only on webpages you own or are explicitly authorized to automate.
+Velocity Chess Browser Engine is released under the [MIT License](LICENSE).
