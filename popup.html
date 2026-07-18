@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Velocity Chess Web Player</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <main>
+    <header>
+      <span class="eyebrow">LOCAL CHESS ENGINE</span>
+      <h1>Velocity Player</h1>
+      <p id="site-status">Checking this page…</p>
+    </header>
+
+    <label>Play as
+      <select id="side">
+        <option value="w">White</option>
+        <option value="b" selected>Black</option>
+        <option value="both">Both sides</option>
+      </select>
+    </label>
+
+    <div class="grid">
+      <label>Depth
+        <input id="depth" type="number" min="1" max="12" value="4">
+      </label>
+      <label>Search ms
+        <input id="move-time" type="number" min="25" max="15000" step="25" value="1000">
+      </label>
+      <label>Min delay ms
+        <input id="min-delay" type="number" min="100" max="10000" step="50" value="450">
+      </label>
+      <label>Max delay ms
+        <input id="max-delay" type="number" min="100" max="15000" step="50" value="1800">
+      </label>
+    </div>
+
+    <div class="actions">
+      <button id="start" class="primary">Start</button>
+      <button id="stop">Stop</button>
+    </div>
+    <p id="result" role="status"></p>
+    <footer>Edit <code>allowed_sites.txt</code>, then reload the extension to change authorized sites.</footer>
+  </main>
+  <script src="popup.js"></script>
+</body>
+</html>
