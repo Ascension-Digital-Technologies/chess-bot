@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Velocity Chess Browser Engine",
-  "version": "0.3.5",
-  "description": "Local chess engine that reads visual browser boards and plays through humanized pointer movement, automatic side detection, and match-speed presets.",
+  "version": "0.4.3",
+  "description": "Local visual browser chess engine with selectable skill levels, playing styles, humanized pointer movement, automatic side detection, and match-speed presets.",
   "minimum_chrome_version": "102",
   "permissions": [
     "activeTab",

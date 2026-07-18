@@ -9,7 +9,7 @@ test('content controller is replaceable after an extension reload', async () => 
   const source = await readFile(resolve(root, 'content-script.js'), 'utf8');
   assert.match(source, /previousController\.dispose\(\)/);
   assert.match(source, /globalThis\[CONTROLLER_KEY\] = controller/);
-  assert.doesNotMatch(source, /__VELOCITY_CHESS_CONTENT_INSTALLED_V035__/);
+  assert.doesNotMatch(source, /__VELOCITY_CHESS_CONTENT_INSTALLED_V040__/);
 });
 
 test('popup invokes the page controller directly without a message receiver', async () => {

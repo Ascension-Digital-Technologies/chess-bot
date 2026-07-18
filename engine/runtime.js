@@ -36,14 +36,36 @@ export function analyzeFen(fen, options = {}) {
   const maxDepth = Math.max(1, Math.min(12, Number(options.maxDepth) || 4));
   const moveTimeMs = Math.max(25, Math.min(15000, Number(options.moveTimeMs) || 1000));
   const search = getSearch(options.hashBits);
-  const result = search.iterative(position, maxDepth, moveTimeMs, () => {});
+  const candidateCount = Math.max(1, Math.min(12, Number(options.candidateCount) || 1));
+  let result;
+  let candidates = [];
+  if (candidateCount > 1) {
+    const ranked = search.rankRootMoves(position, maxDepth, moveTimeMs, candidateCount);
+    candidates = ranked.candidates.map((entry) => ({
+      move: moveToUci(entry.move),
+      score: Number(entry.score) || 0,
+      capture: Boolean(entry.capture),
+      promotion: Boolean(entry.promotion),
+      check: Boolean(entry.check)
+    }));
+    result = {
+      move: ranked.candidates[0]?.move || legalMoves[0],
+      score: ranked.candidates[0]?.score || 0,
+      depth: ranked.depth,
+      nodes: ranked.nodes
+    };
+  } else {
+    result = search.iterative(position, maxDepth, moveTimeMs, () => {});
+  }
   const move = result.move ? moveToUci(result.move) : moveToUci(legalMoves[0]);
+  if (!candidates.length) candidates = [{ move, score: Number(result.score) || 0, capture: false, promotion: false, check: false }];
 
   return {
     move,
+    candidates,
     score: Number(result.score) || 0,
     depth: Number(result.depth) || 0,
-    nodes: Number(search.nodes) || 0,
+    nodes: Number(result.nodes ?? search.nodes) || 0,
     legalMoves: legalMoves.length,
     elapsedMs: performance.now() - started,
     turn: position.side === 0 ? 'w' : 'b'

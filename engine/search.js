@@ -172,6 +172,46 @@ export class Search {
     return best;
   }
 
+  rankRootMoves(position, maxDepth = 4, movetime = 0, limit = 8) {
+    this.nodes = 0; this.stop = false; this.bestMove = 0;
+    this.killers.fill(0); this.history.fill(0);
+    this.deadline = movetime > 0 ? performance.now() + movetime : Infinity;
+    this.tt.nextGeneration();
+
+    const legalMoves = [];
+    const pseudoCount = generatePseudoLegal(position, this.moves, 0);
+    for (let i = 0; i < pseudoCount; i++) {
+      const move = this.moves[i];
+      if (!position.makeMove(move)) continue;
+      const capture = Boolean(moveFlags(move) & FLAG_CAPTURE);
+      const promotion = Boolean(moveFlags(move) & FLAG_PROMOTION);
+      const check = position.inCheck();
+      position.unmakeMove();
+      legalMoves.push({ move, capture, promotion, check });
+    }
+    if (!legalMoves.length) return { candidates: [], depth: 0, nodes: this.nodes };
+
+    let completedDepth = 0;
+    let stable = legalMoves.map((entry) => ({ ...entry, score: 0 }));
+    const targetDepth = Math.max(1, Math.min(maxDepth, 6));
+    for (let depth = 1; depth <= targetDepth; depth++) {
+      const current = [];
+      for (const entry of legalMoves) {
+        if (this.shouldStop()) break;
+        if (!position.makeMove(entry.move)) continue;
+        const score = -this.negamax(position, depth - 1, -INF, INF, 1, true);
+        position.unmakeMove();
+        if (this.stop) break;
+        current.push({ ...entry, score });
+      }
+      if (this.stop || current.length !== legalMoves.length) break;
+      current.sort((a, b) => b.score - a.score);
+      stable = current;
+      completedDepth = depth;
+    }
+    return { candidates: stable.slice(0, Math.max(1, Math.min(12, Number(limit) || 8))), depth: completedDepth, nodes: this.nodes };
+  }
+
   iterative(position, maxDepth = 6, movetime = 0, info = console.log) {
     this.nodes = 0; this.stop = false; this.bestMove = 0;
     this.killers.fill(0); this.history.fill(0);

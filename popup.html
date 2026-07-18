@@ -24,6 +24,39 @@
       <small class="mode-note">Uses player labels, interactive pieces, and board orientation.</small>
     </label>
 
+    <div class="grid profile-grid">
+      <label>Skill level
+        <select id="skill-level">
+          <option value="beginner">Beginner · ~700</option>
+          <option value="casual">Casual · ~1000</option>
+          <option value="intermediate">Intermediate · ~1300</option>
+          <option value="club" selected>Club · ~1600</option>
+          <option value="advanced">Advanced · ~1900</option>
+          <option value="expert">Expert · ~2200</option>
+          <option value="maximum">Maximum · Full strength</option>
+        </select>
+      </label>
+      <label>Playing style
+        <select id="play-style">
+          <option value="balanced" selected>Balanced</option>
+          <option value="aggressive">Aggressive</option>
+          <option value="tactical">Tactical</option>
+          <option value="positional">Positional</option>
+          <option value="defensive">Defensive</option>
+        </select>
+      </label>
+    </div>
+
+    <label>Human behavior
+      <select id="human-behavior">
+        <option value="natural" selected>Natural</option>
+        <option value="fast">Fast</option>
+        <option value="careful">Careful</option>
+        <option value="varied">Highly varied</option>
+      </select>
+      <small class="mode-note">A stable movement personality is generated once per game.</small>
+    </label>
+
     <label>Match mode
       <select id="match-mode">
         <option value="1m">1 minute · Bullet</option>
@@ -78,6 +111,7 @@
     <footer>Edit <code>allowed_sites.txt</code>, then reload the extension to change authorized sites.</footer>
   </main>
   <script src="match-modes.js"></script>
+  <script src="skill-levels.js"></script>
   <script type="module" src="popup.js"></script>
 </body>
 </html>

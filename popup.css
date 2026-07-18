@@ -27,3 +27,6 @@ button:disabled { cursor: not-allowed; opacity: .45; }
 #site-status.blocked { color: #fda4af; }
 footer { margin-top: 12px; color: #70839a; font-size: 10px; line-height: 1.45; }
 code { color: #7dd3fc; }
+
+.profile-grid { align-items: start; }
+.profile-grid label { margin-top: 0; }

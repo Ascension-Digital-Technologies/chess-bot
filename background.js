@@ -2,6 +2,7 @@ import { analyzeFen } from './engine/runtime.js';
 import { matchAllowedSite, parseAllowedSites } from './lib/allowlist.js';
 
 let allowlistPromise = null;
+const CONTROLLER_KEY = '__VELOCITY_CHESS_CONTROLLER_V033__';
 
 async function loadAllowlist() {
   if (!allowlistPromise) {
@@ -28,43 +29,47 @@ async function isAllowed(url) {
   return matchAllowedSite(url, await loadAllowlist());
 }
 
+async function invokeController(tabId, method, args = [], { missingOk = false } = {}) {
+  const results = await chrome.scripting.executeScript({
+    target: { tabId },
+    world: 'ISOLATED',
+    func: (key, requestedMethod, requestedArgs, tolerateMissing) => {
+      const controller = globalThis[key];
+      if (!controller || typeof controller[requestedMethod] !== 'function') {
+        if (tolerateMissing) return { ok: true, alreadyStopped: true };
+        throw new Error('Velocity page controller was not installed');
+      }
+      return controller[requestedMethod](...(Array.isArray(requestedArgs) ? requestedArgs : []));
+    },
+    args: [CONTROLLER_KEY, method, args, missingOk]
+  });
+  const value = results?.[0]?.result;
+  if (value && typeof value === 'object') return value;
+  return { ok: true };
+}
+
 async function injectPlayer(tabId, url, settings) {
   if (!Number.isInteger(tabId)) throw new Error('No active browser tab was found');
-  if (!(await isAllowed(url))) {
-    throw new Error('This page is not listed in allowed_sites.txt');
-  }
+  if (!(await isAllowed(url))) throw new Error('This page is not listed in allowed_sites.txt');
 
   const channel = randomChannel();
   await chrome.scripting.executeScript({
     target: { tabId },
     world: 'MAIN',
-    func: (value) => { globalThis.__VELOCITY_CHESS_EXTENSION_CHANNEL__ = value; },
+    func: (value) => { globalThis.__VELOCITY_CHESS_EXTENSION_CHANNEL_V032__ = value; },
     args: [channel]
   });
-  await chrome.scripting.executeScript({
-    target: { tabId },
-    world: 'MAIN',
-    files: ['visual-board.js']
-  });
-  await chrome.scripting.executeScript({
-    target: { tabId },
-    world: 'MAIN',
-    files: ['page-bridge.js']
-  });
-  await chrome.scripting.executeScript({
-    target: { tabId },
-    world: 'ISOLATED',
-    files: ['content-script.js']
-  });
-  await chrome.tabs.sendMessage(tabId, {
-    type: 'VELOCITY_START',
-    channel,
-    settings
-  });
-  return { ok: true, channel };
+  await chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', files: ['visual-board.js'] });
+  await chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', files: ['humanize.js'] });
+  await chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', files: ['page-bridge.js'] });
+  await chrome.scripting.executeScript({ target: { tabId }, world: 'ISOLATED', files: ['humanize.js'] });
+  await chrome.scripting.executeScript({ target: { tabId }, world: 'ISOLATED', files: ['content-script.js'] });
+
+  const started = await invokeController(tabId, 'start', [channel, settings || {}]);
+  return { ok: started?.ok !== false, channel, ...started };
 }
 
-chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (!message || typeof message.type !== 'string') return undefined;
 
   if (message.type === 'VELOCITY_CHECK_ALLOWED') {
@@ -81,6 +86,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  if (message.type === 'VELOCITY_STATUS_TAB' && Number.isInteger(message.tabId)) {
+    invokeController(message.tabId, 'status', [], { missingOk: true })
+      .then(sendResponse)
+      .catch(() => sendResponse({ ok: true, running: false, status: 'Not started' }));
+    return true;
+  }
+
   if (message.type === 'VELOCITY_ANALYZE') {
     try {
       const result = analyzeFen(message.fen, message.options || {});
@@ -92,9 +104,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === 'VELOCITY_STOP_TAB' && Number.isInteger(message.tabId)) {
-    chrome.tabs.sendMessage(message.tabId, { type: 'VELOCITY_STOP' })
-      .then(() => sendResponse({ ok: true }))
-      .catch((error) => sendResponse({ ok: false, error: error.message }));
+    invokeController(message.tabId, 'stop', [], { missingOk: true })
+      .then(sendResponse)
+      .catch((error) => sendResponse({ ok: false, error: error instanceof Error ? error.message : String(error) }));
     return true;
   }
 

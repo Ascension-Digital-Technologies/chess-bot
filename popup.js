@@ -2,8 +2,8 @@ import { matchAllowedSite, parseAllowedSites } from './lib/allowlist.js';
 
 const $ = (selector) => document.querySelector(selector);
 const modes = globalThis.VelocityMatchModes;
-const CONTROLLER_KEY = '__VELOCITY_CHESS_CONTROLLER_V035__';
-const CHANNEL_KEY = '__VELOCITY_CHESS_EXTENSION_CHANNEL_V035__';
+const CONTROLLER_KEY = '__VELOCITY_CHESS_CONTROLLER_V043__';
+const CHANNEL_KEY = '__VELOCITY_CHESS_EXTENSION_CHANNEL_V043__';
 let activeTab = null;
 let allowed = false;
 let allowlistPromise = null;
@@ -27,6 +27,9 @@ function settings() {
   return {
     matchMode: $('#match-mode').value,
     side: $('#side').value,
+    skillLevel: $('#skill-level').value,
+    playStyle: $('#play-style').value,
+    humanBehavior: $('#human-behavior').value,
     maxDepth: Number($('#depth').value),
     moveTimeMs: Number($('#move-time').value),
     minDelayMs: Number($('#min-delay').value),
@@ -107,6 +110,7 @@ async function injectPlayer(tabId, url, inputSettings) {
   await chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', files: ['page-bridge.js'] });
   await chrome.scripting.executeScript({ target: { tabId }, world: 'ISOLATED', files: ['engine-bundle.js'] });
   await chrome.scripting.executeScript({ target: { tabId }, world: 'ISOLATED', files: ['humanize.js'] });
+  await chrome.scripting.executeScript({ target: { tabId }, world: 'ISOLATED', files: ['skill-levels.js'] });
   await chrome.scripting.executeScript({ target: { tabId }, world: 'ISOLATED', files: ['content-script.js'] });
   return invokeController(tabId, 'start', [channel, inputSettings || {}]);
 }
@@ -154,7 +158,8 @@ $('#start').addEventListener('click', async () => {
     const sideText = $('#side').value === 'auto'
       ? 'Auto-detecting your side'
       : `Playing as ${$('#side').selectedOptions[0].textContent.split('·')[0].trim()}`;
-    show(response?.ok ? `${sideText} · ${$('#match-mode').value} mode.` : response?.error || 'Unable to start.', !response?.ok);
+    const skillText = $('#skill-level').selectedOptions[0].textContent.split('·')[0].trim();
+    show(response?.ok ? `${sideText} · ${skillText} · ${$('#match-mode').value}.` : response?.error || 'Unable to start.', !response?.ok);
   } catch (error) {
     show(error instanceof Error ? error.message : String(error), true);
   }

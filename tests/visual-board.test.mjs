@@ -6,7 +6,7 @@ import vm from 'node:vm';
 const source = await readFile(new URL('../visual-board.js', import.meta.url), 'utf8');
 const context = vm.createContext({ console });
 vm.runInContext(source, context, { filename: 'visual-board.js' });
-const visual = context.VelocityVisualBoardV035;
+const visual = context.VelocityVisualBoardV043;
 
 function boardFromPlacement(placement) {
   const board = {};
@@ -214,8 +214,27 @@ test('scans a DOM-rendered visual board without any FEN source', () => {
     getComputedStyle: () => ({ display: 'block', visibility: 'visible', opacity: '1' })
   });
   vm.runInContext(source, scanContext, { filename: 'visual-board.js' });
-  const snapshot = scanContext.VelocityVisualBoardV035.scan(fakeDocument);
+  const snapshot = scanContext.VelocityVisualBoardV043.scan(fakeDocument);
   assert.equal(snapshot.placement, visual.START_PLACEMENT);
   assert.equal(snapshot.pieceCount, 32);
   assert.equal(snapshot.orientation, 'white');
+});
+
+test('resync rebuilds a complex skipped position from the live board', () => {
+  const tracker = visual.createTracker();
+  tracker.update(visual.makeSnapshot(boardFromPlacement(visual.START_PLACEMENT)), { turn: 'w' });
+  const complex = boardFromPlacement(visual.START_PLACEMENT);
+  delete complex.e2;
+  delete complex.e7;
+  delete complex.g1;
+  delete complex.b8;
+  complex.e4 = 'P';
+  complex.e5 = 'p';
+  complex.f3 = 'N';
+  complex.c6 = 'n';
+  const snapshot = visual.makeSnapshot(complex, { orientation: 'black' });
+  const state = tracker.resync(snapshot, { playerSide: 'b' }, 'test-live-resync');
+  assert.equal(state.turn, 'b');
+  assert.equal(state.source, 'visual-dom-resync');
+  assert.match(state.fen, / b - - /);
 });

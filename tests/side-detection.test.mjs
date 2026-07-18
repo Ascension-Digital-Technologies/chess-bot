@@ -8,7 +8,7 @@ const contentSource = await readFile(new URL('../content-script.js', import.meta
 const popupHtml = await readFile(new URL('../popup.html', import.meta.url), 'utf8');
 const context = vm.createContext({ console });
 vm.runInContext(visualSource, context, { filename: 'visual-board.js' });
-const visual = context.VelocityVisualBoardV035;
+const visual = context.VelocityVisualBoardV043;
 
 function emptyDocument(routes = new Map()) {
   return {

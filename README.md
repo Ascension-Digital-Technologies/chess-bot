@@ -13,6 +13,9 @@ Velocity Chess Browser Engine reconstructs a chess position from the page's rend
 - **Automatic side detection** — identifies whether the local player is White or Black from page signals, interactivity, and board orientation.
 - **Stateful turn tracking** — combines visible turn hints, opening-state inference, and exact board deltas.
 - **Humanized interaction** — curved movement, hover pauses, drag arcs, micro-corrections, destination hesitation, and varied release timing.
+- **Skill simulation** — seven levels from Beginner to Maximum choose among ranked legal candidates using contextual accuracy rather than flat random blunders.
+- **Playing styles** — Balanced, Aggressive, Tactical, Positional, and Defensive profiles influence candidate preferences.
+- **Stable player personality** — each game receives consistent speed, hesitation, accuracy, aggression, and cursor-directness traits.
 - **Variable move cadence** — optionally gives every move a distinct thinking and interaction profile.
 - **Match presets** — tuned modes for 1-minute, 3-minute, 5-minute, and 10-minute games.
 - **Strict allowlist** — activation is restricted by `allowed_sites.txt` and temporary `activeTab` access.
@@ -67,9 +70,21 @@ The visual reader supports common DOM-based board implementations, including:
 
 A chessboard rendered as one opaque `<canvas>` cannot be reconstructed from the DOM alone. Canvas-based sites need accessible overlays or a small page adapter.
 
-## Humanization
+## Skill and humanization
 
-Humanization affects how a move is performed, not which move the engine selects.
+Velocity keeps engine analysis separate from human decision-making. The engine ranks several legal candidates, then the selected skill level and style choose among them. Lower levels make context-sensitive inaccuracies more often in complex positions; forced moves remain highly reliable. Maximum mode always uses the strongest engine choice.
+
+| Skill | Approximate level | Candidate behavior |
+|---|---:|---|
+| Beginner | ~700 | Broad choices, shallow tactical vision, frequent inaccuracies |
+| Casual | ~1000 | Basic tactics with noticeable inconsistency |
+| Intermediate | ~1300 | Reasonable tactical awareness and moderate accuracy |
+| Club | ~1600 | Strong practical play with occasional human mistakes |
+| Advanced | ~1900 | High accuracy and deeper calculation |
+| Expert | ~2200 | Rare inaccuracies and narrow candidate selection |
+| Maximum | Full strength | Strongest engine move, no skill noise |
+
+Humanization also controls how a selected move is performed.
 
 - curved approach paths;
 - variable source-square hover time;
@@ -145,6 +160,7 @@ tests/                  Node-based unit and regression tests
 content-script.js       Page controller and engine orchestration
 visual-board.js         DOM board discovery and position tracking
 humanize.js             Pointer path and timing generation
+skill-levels.js          Skill, style, personality, and move-selection model
 match-modes.js          Bullet, blitz, rapid, and custom presets
 page-bridge.js          Optional page-level adapter bridge
 popup.*                 Extension controls
@@ -175,6 +191,7 @@ node --check content-script.js
 node --check visual-board.js
 node --check humanize.js
 node --check match-modes.js
+node --check skill-levels.js
 node --check page-bridge.js
 node --check popup.js
 ```
@@ -208,3 +225,7 @@ Bug reports, board compatibility improvements, tests, and performance work are w
 ## License
 
 Velocity Chess Browser Engine is released under the [MIT License](LICENSE).
+
+## Resilient restart behavior
+
+Every Start performs a clean live-board reconstruction. If animations or tab suspension skip visual transitions, the tracker reseeds from the current rendered position instead of depending on stale history.

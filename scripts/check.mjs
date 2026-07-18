@@ -6,6 +6,7 @@ const files = [
   "visual-board.js",
   "humanize.js",
   "match-modes.js",
+  "skill-levels.js",
   "page-bridge.js",
   "popup.js",
   "engine-bundle.js",

@@ -1,6 +1,6 @@
 (() => {
   'use strict';
-  if (globalThis.VelocityVisualBoardV035) return;
+  if (globalThis.VelocityVisualBoardV043) return;
 
   const FILES = 'abcdefgh';
   const START_PLACEMENT = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR';
@@ -391,7 +391,15 @@
     if (hints.playerSide === 'w' || hints.playerSide === 'b') {
       return { turn: hints.playerSide, source: 'player-side-bootstrap', confidence: 0.62 };
     }
-    return { turn: null, source: '', confidence: 0 };
+
+    // A visual board always has a perspective, even when the page exposes no
+    // turn or player metadata. On a restart, the bottom side is the safest
+    // recoverable bootstrap. This is deliberately low confidence and is
+    // replaced as soon as a page hint or a visual move delta is observed.
+    if (snapshot.orientation === 'black') {
+      return { turn: 'b', source: 'orientation-bootstrap', confidence: 0.42 };
+    }
+    return { turn: 'w', source: 'orientation-bootstrap', confidence: 0.42 };
   }
 
   function makeSnapshot(boardInput, extras = {}) {
@@ -663,6 +671,19 @@
     return next;
   }
 
+  function conservativeRights(snapshot) {
+    if (snapshot.placement === START_PLACEMENT) return 'KQkq';
+    let rights = '';
+    // Rights cannot be proven from a single frame. Preserve only rights that
+    // remain structurally possible, and only when explicitly requested by a
+    // page hint. Restart recovery otherwise prefers '-' over inventing a castle.
+    if (snapshot.board.e1 === 'K' && snapshot.board.h1 === 'R') rights += 'K';
+    if (snapshot.board.e1 === 'K' && snapshot.board.a1 === 'R') rights += 'Q';
+    if (snapshot.board.e8 === 'k' && snapshot.board.h8 === 'r') rights += 'k';
+    if (snapshot.board.e8 === 'k' && snapshot.board.a8 === 'r') rights += 'q';
+    return rights;
+  }
+
   function createTracker() {
     let previous = null;
     let turn = null;
@@ -674,6 +695,42 @@
     let fullmove = 1;
     let revision = 0;
 
+    function buildState(snapshot, hints = {}, source = 'visual-dom') {
+      const fen = `${snapshot.placement} ${turn} ${rights || '-'} ${enPassant} ${halfmove} ${fullmove}`;
+      return {
+        fen,
+        turn,
+        castling: rights || '-',
+        enPassant,
+        halfmove,
+        fullmove,
+        gameOver: Boolean(hints.gameOver),
+        source,
+        positionKey: `${snapshot.key}:${turn}:${rights}:${enPassant}:${revision}`,
+        revision,
+        pieceCount: snapshot.pieceCount,
+        orientation: snapshot.orientation,
+        confidence: snapshot.confidence,
+        turnSource,
+        turnConfidence
+      };
+    }
+
+    function resync(snapshot, hints = {}, reason = 'live-board-resync') {
+      if (!snapshot?.board || !snapshot.placement) throw new Error('Invalid visual board snapshot');
+      const inferred = inferInitialTurn(snapshot, hints);
+      turn = inferred.turn;
+      turnSource = reason;
+      turnConfidence = Math.min(inferred.confidence || 0.5, 0.68);
+      rights = snapshot.placement === START_PLACEMENT ? 'KQkq' : '';
+      enPassant = '-';
+      halfmove = 0;
+      fullmove = Math.max(1, Number(hints.fullmove) || 1);
+      revision++;
+      previous = snapshot;
+      return buildState(snapshot, hints, 'visual-dom-resync');
+    }
+
     return {
       update(snapshot, hints = {}) {
         if (!snapshot?.board || !snapshot.placement) throw new Error('Invalid visual board snapshot');
@@ -684,7 +741,11 @@
           turn = inferred.turn;
           turnSource = inferred.source;
           turnConfidence = inferred.confidence;
-          if (!turn) throw new Error('The board was found, but the side to move could not be determined visually');
+          if (!turn) {
+            turn = snapshot.orientation === 'black' ? 'b' : 'w';
+            turnSource = 'orientation-bootstrap';
+            turnConfidence = 0.35;
+          }
         } else if (snapshot.key !== previous.key) {
           if (snapshot.placement === START_PLACEMENT && previous.placement !== START_PLACEMENT) {
             rights = 'KQkq';
@@ -745,25 +806,9 @@
           turnConfidence = 1;
         }
         previous = snapshot;
-        const fen = `${snapshot.placement} ${turn} ${rights || '-'} ${enPassant} ${halfmove} ${fullmove}`;
-        return {
-          fen,
-          turn,
-          castling: rights || '-',
-          enPassant,
-          halfmove,
-          fullmove,
-          gameOver: Boolean(hints.gameOver),
-          source: 'visual-dom',
-          positionKey: `${snapshot.key}:${turn}:${rights}:${enPassant}:${revision}`,
-          revision,
-          pieceCount: snapshot.pieceCount,
-          orientation: snapshot.orientation,
-          confidence: snapshot.confidence,
-          turnSource,
-          turnConfidence
-        };
+        return buildState(snapshot, hints);
       },
+      resync,
       reset() {
         previous = null;
         turn = null;
@@ -778,7 +823,7 @@
     };
   }
 
-  globalThis.VelocityVisualBoardV035 = Object.freeze({
+  globalThis.VelocityVisualBoardV043 = Object.freeze({
     START_PLACEMENT,
     colorOf,
     pieceFromRaw,

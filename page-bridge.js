@@ -1,11 +1,11 @@
 (() => {
   'use strict';
-  if (globalThis.__VELOCITY_CHESS_PAGE_BRIDGE_INSTALLED_V035__) return;
-  globalThis.__VELOCITY_CHESS_PAGE_BRIDGE_INSTALLED_V035__ = true;
+  if (globalThis.__VELOCITY_CHESS_PAGE_BRIDGE_INSTALLED_V043__) return;
+  globalThis.__VELOCITY_CHESS_PAGE_BRIDGE_INSTALLED_V043__ = true;
 
-  const REQUEST_EVENT = 'VELOCITY_CHESS_EXTENSION_REQUEST_V035';
-  const RESPONSE_EVENT = 'VELOCITY_CHESS_EXTENSION_RESPONSE_V035';
-  const visual = globalThis.VelocityVisualBoardV035;
+  const REQUEST_EVENT = 'VELOCITY_CHESS_EXTENSION_REQUEST_V043';
+  const RESPONSE_EVENT = 'VELOCITY_CHESS_EXTENSION_RESPONSE_V043';
+  const visual = globalThis.VelocityVisualBoardV043;
   const humanizer = globalThis.VelocityHumanizer;
   if (!visual) throw new Error('Velocity visual board reader was not loaded');
   if (!humanizer) throw new Error('Velocity humanization module was not loaded');
@@ -18,7 +18,7 @@
   let cursorElement = null;
 
   function currentChannel() {
-    return String(globalThis.__VELOCITY_CHESS_EXTENSION_CHANNEL_V035__ || '');
+    return String(globalThis.__VELOCITY_CHESS_EXTENSION_CHANNEL_V043__ || '');
   }
 
   function adapterHints() {
@@ -32,16 +32,38 @@
     }
   }
 
-  async function stableSnapshot() {
-    let snapshot = visual.scan(document);
-    if (!latestSnapshot || snapshot.key === latestSnapshot.key) return snapshot;
-    await sleep(70);
-    let confirmation = visual.scan(document);
-    if (confirmation.key === snapshot.key) return confirmation;
-    await sleep(70);
-    snapshot = visual.scan(document);
-    if (snapshot.key !== confirmation.key) throw new Error('The visual chessboard is still animating');
-    return snapshot;
+  async function stableSnapshot(timeoutMs = 1400) {
+    const deadline = Date.now() + timeoutMs;
+    let previous = null;
+    let stableCount = 0;
+    let lastError = null;
+    while (Date.now() < deadline) {
+      try {
+        const snapshot = visual.scan(document);
+        if (previous && snapshot.key === previous.key) stableCount++;
+        else stableCount = 1;
+        previous = snapshot;
+        if (stableCount >= 2) return snapshot;
+      } catch (error) {
+        lastError = error;
+        stableCount = 0;
+      }
+      await sleep(80);
+    }
+    if (previous) return previous;
+    if (lastError) throw lastError;
+    throw new Error('The visual chessboard is still animating');
+  }
+
+
+  function resetPageState() {
+    tracker.reset();
+    latestSnapshot = null;
+    latestState = null;
+    cursorPoint = null;
+    if (cursorElement?.isConnected) cursorElement.remove();
+    cursorElement = null;
+    return { reset: true };
   }
 
   async function readPageState() {
@@ -55,13 +77,23 @@
       ? { side: customSide, source: 'VelocityChessAdapter.getVisualHints', confidence: 1 }
       : visual.readPlayerSide(document, snapshot);
     latestSnapshot = snapshot;
-    const trackedState = tracker.update(snapshot, {
+    const trackerHints = {
       turn: customHints.turn === 'w' || customHints.turn === 'b' ? customHints.turn : domHints.turn,
       turnSource: customHints.turn ? 'VelocityChessAdapter.getVisualHints' : domHints.turnSource,
       playerSide: detectedSide.side,
       playerSideSource: detectedSide.source,
       gameOver: Boolean(customHints.gameOver || domHints.gameOver)
-    });
+    };
+    let trackedState;
+    try {
+      trackedState = tracker.update(snapshot, trackerHints);
+    } catch (error) {
+      // Complex animations, tab suspension, or a stopped extension can skip one
+      // or more visual transitions. Re-seed from the live board rather than
+      // permanently failing on an uninterpretable historical delta.
+      trackedState = tracker.resync(snapshot, trackerHints, 'automatic-live-board-resync');
+      trackedState.resyncReason = error instanceof Error ? error.message : String(error);
+    }
     latestState = {
       ...trackedState,
       playerSide: detectedSide.side,
@@ -342,7 +374,8 @@
       request = JSON.parse(String(event.detail || ''));
       if (!request || request.channel !== currentChannel()) return;
       let result;
-      if (request.type === 'GET_STATE') result = await readPageState();
+      if (request.type === 'RESET_STATE') result = resetPageState();
+      else if (request.type === 'GET_STATE') result = await readPageState();
       else if (request.type === 'PLAY_MOVE') result = await playMove(request.payload || {});
       else throw new Error(`Unknown bridge request: ${request.type}`);
       window.dispatchEvent(new CustomEvent(RESPONSE_EVENT, {

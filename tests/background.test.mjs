@@ -6,7 +6,7 @@ import { resolve } from 'node:path';
 
 const listeners = [];
 const injections = [];
-const tabMessages = [];
+const controllerCalls = [];
 const root = resolve(import.meta.dirname, '..');
 
 globalThis.chrome = {
@@ -14,8 +14,19 @@ globalThis.chrome = {
     getURL(path) { return pathToFileURL(resolve(root, path)).href; },
     onMessage: { addListener(listener) { listeners.push(listener); } }
   },
-  scripting: { executeScript: async (request) => { injections.push(request); return []; } },
-  tabs: { sendMessage: async (tabId, payload) => { tabMessages.push({ tabId, payload }); return { ok: true }; } }
+  scripting: {
+    executeScript: async (request) => {
+      injections.push(request);
+      if (typeof request.func === 'function' && request.world === 'ISOLATED') {
+        const [, method, args, missingOk] = request.args || [];
+        controllerCalls.push({ method, args, missingOk });
+        if (method === 'status') return [{ result: { ok: true, running: true, status: 'Auto-detected Black' } }];
+        if (method === 'stop') return [{ result: { ok: true } }];
+        if (method === 'start') return [{ result: { ok: true } }];
+      }
+      return [];
+    }
+  }
 };
 
 globalThis.fetch = async (url) => {
@@ -38,7 +49,7 @@ function message(payload) {
       if (asyncResponse !== true && !settled) resolvePromise(undefined);
       if (asyncResponse === true) setTimeout(() => {
         if (!settled) reject(new Error('Background response timed out'));
-      }, 1000);
+      }, 2500);
     } catch (error) {
       reject(error);
     }
@@ -63,22 +74,39 @@ test('background runs the packaged Velocity engine', async () => {
   assert.equal(reply.result.legalMoves, 20);
 });
 
-
-test('background injects the visual reader before the page bridge', async () => {
+test('background starts through a direct isolated-world controller call', async () => {
   injections.length = 0;
-  tabMessages.length = 0;
+  controllerCalls.length = 0;
   const reply = await message({
     type: 'VELOCITY_START_ACTIVE_TAB',
     tabId: 42,
     url: 'http://localhost:8080/game',
-    settings: { side: 'b' }
+    settings: { side: 'auto', matchMode: '5m' }
   });
   assert.equal(reply.ok, true);
-  assert.deepEqual(injections.map((request) => request.files), [
-    undefined,
+  assert.deepEqual(injections.filter((request) => request.files).map((request) => request.files), [
     ['visual-board.js'],
+    ['humanize.js'],
     ['page-bridge.js'],
+    ['humanize.js'],
     ['content-script.js']
   ]);
-  assert.equal(tabMessages.at(-1).payload.type, 'VELOCITY_START');
+  assert.equal(controllerCalls.at(-1).method, 'start');
+  assert.equal(controllerCalls.at(-1).args[1].matchMode, '5m');
+});
+
+test('status and stop also use the direct controller instead of tabs messaging', async () => {
+  controllerCalls.length = 0;
+  const status = await message({ type: 'VELOCITY_STATUS_TAB', tabId: 42 });
+  const stopped = await message({ type: 'VELOCITY_STOP_TAB', tabId: 42 });
+  assert.equal(status.ok, true);
+  assert.equal(status.running, true);
+  assert.equal(stopped.ok, true);
+  assert.deepEqual(controllerCalls.map((call) => call.method), ['status', 'stop']);
+});
+
+test('background contains no tabs.sendMessage startup dependency', async () => {
+  const source = await readFile(resolve(root, 'background.js'), 'utf8');
+  assert.doesNotMatch(source, /tabs\.sendMessage/);
+  assert.match(source, /__VELOCITY_CHESS_CONTROLLER_V033__/);
 });
