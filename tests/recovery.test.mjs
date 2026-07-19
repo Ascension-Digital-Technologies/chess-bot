@@ -25,9 +25,9 @@ test('recovery release uses isolated versioned controller keys', async () => {
   const popup = await readFile(resolve(root, 'popup.js'), 'utf8');
   const controller = await readFile(resolve(root, 'content-script.js'), 'utf8');
   const bridge = await readFile(resolve(root, 'page-bridge.js'), 'utf8');
-  assert.match(popup, /V043/);
-  assert.match(controller, /V043/);
-  assert.match(bridge, /V043/);
+  assert.match(popup, /V045/);
+  assert.match(controller, /V045/);
+  assert.match(bridge, /V045/);
 });
 
 test('successful reads reset the consecutive recovery budget', async () => {

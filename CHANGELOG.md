@@ -1,6 +1,54 @@
 # Changelog
 
+## 0.7.0 - Adaptive human rhythm
+
+- Added fatigue recovery during forced and low-complexity sequences instead of allowing fatigue to rise forever.
+- Added natural tilt and confidence decay between decisions.
+- Added short self-correction periods after mistakes, reducing unrealistic clusters of consecutive errors.
+- Added complex-position streak tracking so sustained difficult play creates more strain than isolated hard moves.
+- Added time-debt-aware pacing: unusually long thinks are gradually repaid on later non-critical moves.
+- Expanded human-state observations with selected rank, mistake type, forced-move state, thinking time, and clock pressure.
+
+
+## 0.6.0 - Bounded human error model
+
+- Added skill-scaled centipawn-loss bands so inaccuracies remain believable instead of selecting catastrophic outliers.
+- Added time-pressure influence to move uncertainty and mistake probability when clock data is available.
+- Added score-loss, loss-limit, and time-pressure telemetry for every played move.
+- Replaced obsolete SESSION_START page-bridge tests with tests for the current RESET_STATE and fail-closed command contract.
+- Restored a fully passing test suite.
+
+## 0.5.0 - Human decision model
+
+- Reworked position complexity scoring around candidate closeness, ambiguity, tactical volatility, forcing moves, legal-move density, check state, and game phase.
+- Added clock-aware thought budgeting with a reserve, estimated moves remaining, increment support, and a hard per-move cap.
+- Added faster responses for forced moves, obvious winning positions, known positions, and familiar opening play.
+- Added longer pauses for surprising evaluation changes, close candidate choices, and volatile tactical positions.
+- Preserved deterministic personality behavior, skill-specific candidate selection, recovery, and full-strength maximum mode.
+
+
 All notable project changes are documented here.
+
+## [0.4.5] - 2026-07-18
+
+### Fixed
+
+- Detects the two visually highlighted last-move squares on flipped and normal boards.
+- Supports Chessboard.js-style `highlight1`/`highlight2`, last-move attributes, and move-source/destination classes.
+- Adds a background-color fallback for boards that paint last-move squares without semantic classes.
+- Infers the previous mover from the piece currently occupying the highlighted destination square.
+- Passes last-move evidence into restart and resync turn reconstruction, preventing Black-side deadlocks in active games.
+- Added a regression test for the flipped-board position where White moved from f6 to g7 and Black must respond.
+
+## [0.4.4] - 2026-07-18
+
+### Fixed
+
+- Hardened visual board discovery against captured-piece trays, promotion overlays, duplicate animation layers, and decorative chess icons.
+- Rejects tiny SVG descendants and oversized transition elements before piece classification.
+- Scores unique occupied squares rather than raw piece-like DOM node counts.
+- Tries multiple plausible board roots and selects the first coherent position containing exactly one king per side.
+- Improved incomplete-scan diagnostics while retaining stable-frame retry behavior.
 
 ## [0.4.3] - 2026-07-18
 

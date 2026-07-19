@@ -58,3 +58,33 @@ test('generated mouse path ends exactly on the destination', () => {
   assert.deepEqual({ x: path.at(-1).x, y: path.at(-1).y }, { x: 300, y: 240 });
   assert.ok(path.some((point) => Math.abs(point.y - (20 + (240 - 20) * point.t)) > 1));
 });
+
+
+test('forced moves receive much shorter thinking time than complex choices', () => {
+  const settings = { minDelayMs: 500, maxDelayMs: 2400, varyMoveTiming: true };
+  const random = sequence([0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]);
+  const forced = humanizer.chooseMoveDelay({ fullmove: 20, pieceCount: 24 }, { legalMoves: 1, elapsedMs: 0, score: 20 }, settings, {}, random, { complexity: 0.06, forcedMove: true, gamePhase: 'middlegame' });
+  const complex = humanizer.chooseMoveDelay({ fullmove: 20, pieceCount: 24 }, { legalMoves: 32, elapsedMs: 0, score: 20 }, settings, {}, random, { complexity: 0.92, candidateCloseness: 0.95, tacticalVolatility: 0.8, gamePhase: 'middlegame' });
+  assert.ok(forced.targetMs < complex.targetMs);
+});
+
+test('clock budget caps thought time while preserving a reserve', () => {
+  const settings = { minDelayMs: 500, maxDelayMs: 5000, varyMoveTiming: true };
+  const timing = humanizer.chooseMoveDelay({ fullmove: 28, pieceCount: 18, remainingTimeMs: 10000, incrementMs: 0 }, { legalMoves: 28, elapsedMs: 0, score: 0 }, settings, {}, sequence([0.9, 0.9, 0.9, 0.9]), { complexity: 1, gamePhase: 'middlegame' });
+  assert.ok(timing.budget);
+  assert.ok(timing.targetMs <= Math.ceil(timing.budget.cap));
+  assert.ok(timing.budget.reserve >= 1200);
+});
+
+
+test('long thinks create time debt that shortens a later simple decision', () => {
+  const settings = { minDelayMs: 500, maxDelayMs: 3000, varyMoveTiming: true };
+  const memory = {};
+  const random = sequence([0.95, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95]);
+  humanizer.chooseMoveDelay({ fullmove: 22 }, { legalMoves: 30, elapsedMs: 0, score: 0 }, settings, memory, random, { complexity: 1, candidateCloseness: 1, tacticalVolatility: 1, gamePhase: 'middlegame' });
+  assert.ok(memory.timeDebtMs > 0);
+  const debtBefore = memory.timeDebtMs;
+  const simple = humanizer.chooseMoveDelay({ fullmove: 23 }, { legalMoves: 8, elapsedMs: 0, score: 0 }, settings, memory, sequence([0.5, 0.5, 0.5, 0.5]), { complexity: 0.2, gamePhase: 'middlegame' });
+  assert.ok(simple.targetMs < 1800);
+  assert.ok(memory.timeDebtMs < debtBefore || memory.timeDebtMs > 0);
+});

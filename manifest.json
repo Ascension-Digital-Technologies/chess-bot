@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Velocity Chess Browser Engine",
-  "version": "0.4.3",
+  "version": "0.7.0",
   "description": "Local visual browser chess engine with selectable skill levels, playing styles, humanized pointer movement, automatic side detection, and match-speed presets.",
   "minimum_chrome_version": "102",
   "permissions": [

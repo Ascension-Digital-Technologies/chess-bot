@@ -9,7 +9,7 @@ const read = (name) => fs.readFileSync(path.join(root, name), 'utf8');
 
 test('manifest has no background service worker', () => {
   const manifest = JSON.parse(read('manifest.json'));
-  assert.equal(manifest.version, '0.4.3');
+  assert.equal(manifest.version, '0.7.0');
   assert.equal('background' in manifest, false);
 });
 
@@ -33,5 +33,5 @@ test('popup injects engine and invokes direct controller', () => {
   const popup = read('popup.js');
   assert.match(popup, /engine-bundle\.js/);
   assert.match(popup, /chrome\.scripting\.executeScript/);
-  assert.match(popup, /__VELOCITY_CHESS_CONTROLLER_V043__/);
+  assert.match(popup, /__VELOCITY_CHESS_CONTROLLER_V045__/);
 });

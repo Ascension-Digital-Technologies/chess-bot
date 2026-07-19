@@ -2,8 +2,8 @@ import { matchAllowedSite, parseAllowedSites } from './lib/allowlist.js';
 
 const $ = (selector) => document.querySelector(selector);
 const modes = globalThis.VelocityMatchModes;
-const CONTROLLER_KEY = '__VELOCITY_CHESS_CONTROLLER_V043__';
-const CHANNEL_KEY = '__VELOCITY_CHESS_EXTENSION_CHANNEL_V043__';
+const CONTROLLER_KEY = '__VELOCITY_CHESS_CONTROLLER_V045__';
+const CHANNEL_KEY = '__VELOCITY_CHESS_EXTENSION_CHANNEL_V045__';
 let activeTab = null;
 let allowed = false;
 let allowlistPromise = null;

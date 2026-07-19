@@ -1,6 +1,6 @@
 (() => {
   'use strict';
-  if (globalThis.VelocityVisualBoardV043) return;
+  if (globalThis.VelocityVisualBoardV045) return;
 
   const FILES = 'abcdefgh';
   const START_PLACEMENT = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR';
@@ -251,7 +251,7 @@
     return explicit * 0.4 + pieces * 4 + kings * 12 - Math.abs(1 - ratio) * 20;
   }
 
-  function findBoardRoot(doc = document) {
+  function findBoardRoots(doc = document) {
     const candidates = new Set();
     for (const selector of ROOT_SELECTORS) {
       for (const element of doc.querySelectorAll(selector)) candidates.add(element);
@@ -265,16 +265,15 @@
         }
       }
     }
-    let best = null;
-    let bestScore = -Infinity;
-    for (const candidate of candidates) {
-      const score = scoreRoot(candidate);
-      if (score > bestScore) {
-        best = candidate;
-        bestScore = score;
-      }
-    }
-    return best;
+    return Array.from(candidates)
+      .map((root) => ({ root, score: scoreRoot(root) }))
+      .filter((entry) => Number.isFinite(entry.score))
+      .sort((a, b) => b.score - a.score)
+      .map((entry) => entry.root);
+  }
+
+  function findBoardRoot(doc = document) {
+    return findBoardRoots(doc)[0] || null;
   }
 
   function inferOrientation(root, candidates, rootRect) {
@@ -424,9 +423,7 @@
     };
   }
 
-  function scan(doc = document) {
-    const root = findBoardRoot(doc);
-    if (!root) throw new Error('No visible chessboard was found');
+  function scanRoot(root) {
     const rootRect = visibleRect(root);
     if (!rootRect) throw new Error('The chessboard is not currently visible');
     const candidates = collectPieceCandidates(root);
@@ -440,13 +437,24 @@
       if (!info || !rect) continue;
       const center = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
       if (center.x < rootRect.left - 2 || center.x > rootRect.right + 2 || center.y < rootRect.top - 2 || center.y > rootRect.bottom + 2) continue;
+
+      // A real rendered chess piece occupies a meaningful fraction of one board
+      // square. Tiny SVG descendants, labels, captured-piece icons, and full-board
+      // transition layers are ignored before they can corrupt king counts.
+      const squareArea = (rootRect.width * rootRect.height) / 64;
+      const areaRatio = (rect.width * rect.height) / squareArea;
+      if (areaRatio < 0.08 || areaRatio > 2.35) continue;
+
       const explicit = explicitSquareFromElement(element, root);
       const square = explicit || pointToSquare(center, rootRect, orientation);
       if (!square) continue;
       if (explicit) explicitSquares++;
-      const areaRatio = (rect.width * rect.height) / ((rootRect.width * rootRect.height) / 64);
-      const geometry = areaRatio >= 0.1 && areaRatio <= 2.2 ? 3 : 0;
-      const score = info.score + geometry + (explicit ? 8 : 0);
+      const centerPoint = pointForSquare(rootRect, square, orientation);
+      const distance = centerPoint ? Math.hypot(center.x - centerPoint.x, center.y - centerPoint.y) : 0;
+      const maxDistance = Math.max(rootRect.width, rootRect.height) / 8;
+      if (!explicit && distance > maxDistance * 0.72) continue;
+      const geometry = areaRatio >= 0.18 && areaRatio <= 1.75 ? 5 : 1;
+      const score = info.score + geometry + (explicit ? 10 : 0) - Math.min(4, distance / Math.max(1, maxDistance));
       const existing = choices.get(square);
       if (!existing || score > existing.score) choices.set(square, { piece: info.piece, element, score });
     }
@@ -463,14 +471,35 @@
       rootRect,
       elements,
       explicitSquares,
-      confidence: Math.min(1, 0.45 + Object.keys(board).length / 40 + Math.min(0.25, explicitSquares / 64))
+      confidence: Math.min(1, 0.4 + Object.keys(board).length / 38 + Math.min(0.3, explicitSquares / 48))
     });
     const whiteKing = Object.values(board).filter((piece) => piece === 'K').length;
     const blackKing = Object.values(board).filter((piece) => piece === 'k').length;
     if (snapshot.pieceCount < 2 || snapshot.pieceCount > 32 || whiteKing !== 1 || blackKing !== 1) {
-      throw new Error(`Visual board scan is incomplete (${snapshot.pieceCount} pieces, kings ${whiteKing}/${blackKing})`);
+      const error = new Error(`Visual board scan is incomplete (${snapshot.pieceCount} pieces, kings ${whiteKing}/${blackKing})`);
+      error.scanDetails = { pieceCount: snapshot.pieceCount, whiteKing, blackKing, explicitSquares };
+      throw error;
     }
     return snapshot;
+  }
+
+  function scan(doc = document) {
+    const roots = findBoardRoots(doc);
+    if (!roots.length) throw new Error('No visible chessboard was found');
+    let bestError = null;
+    for (const root of roots.slice(0, 12)) {
+      try {
+        return scanRoot(root);
+      } catch (error) {
+        if (!bestError) bestError = error;
+        const current = error?.scanDetails;
+        const previous = bestError?.scanDetails;
+        const currentScore = current ? (current.whiteKing === 1 ? 12 : 0) + (current.blackKing === 1 ? 12 : 0) + Math.min(32, current.pieceCount) + Math.min(16, current.explicitSquares || 0) : -1;
+        const previousScore = previous ? (previous.whiteKing === 1 ? 12 : 0) + (previous.blackKing === 1 ? 12 : 0) + Math.min(32, previous.pieceCount) + Math.min(16, previous.explicitSquares || 0) : -1;
+        if (currentScore > previousScore) bestError = error;
+      }
+    }
+    throw bestError || new Error('The visual chessboard could not be reconstructed');
   }
 
   function turnFromText(value) {
@@ -563,7 +592,83 @@
     return { side: null, source: '', confidence: 0 };
   }
 
+  function rgbTuple(value) {
+    const match = String(value || '').match(/rgba?\(\s*(\d+)\s*[, ]\s*(\d+)\s*[, ]\s*(\d+)/i);
+    return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : null;
+  }
+
+  function colorDistance(a, b) {
+    if (!a || !b) return 0;
+    return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  }
+
+  function highlightedSquareInfo(doc = document, snapshot = null) {
+    const root = snapshot?.root;
+    if (!root) return { squares: [], source: '' };
+    const knownSelectors = [
+      '[data-last-move]', '[data-lastmove]', '[data-move-from]', '[data-move-to]',
+      '[class*="last-move"]', '[class*="lastmove"]', '[class*="move-from"]',
+      '[class*="move-to"]', '[class*="highlight1"]', '[class*="highlight2"]'
+    ];
+    const known = new Map();
+    for (const selector of knownSelectors) {
+      for (const element of root.querySelectorAll?.(selector) || []) {
+        const rect = visibleRect(element);
+        const square = explicitSquareFromElement(element, root)
+          || (rect ? pointToSquare({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }, snapshot.rootRect, snapshot.orientation) : null);
+        if (square) known.set(square, element);
+      }
+    }
+    if (known.size === 2) return { squares: Array.from(known.keys()), source: 'last-move-highlight-class' };
+
+    // Generic fallback for boards that paint the two last-move squares with a
+    // third background color but expose no semantic class names.
+    const squareElements = new Map();
+    for (const element of root.querySelectorAll?.('[data-square], [data-cell], [data-coord], [class*="square-"]') || []) {
+      const square = explicitSquareFromElement(element, root);
+      if (square && !squareElements.has(square)) squareElements.set(square, element);
+    }
+    if (squareElements.size < 48) return { squares: [], source: '' };
+    const groups = new Map();
+    for (const [square, element] of squareElements) {
+      const color = getComputedStyle(element).backgroundColor;
+      if (!rgbTuple(color)) continue;
+      if (!groups.has(color)) groups.set(color, []);
+      groups.get(color).push(square);
+    }
+    const ranked = Array.from(groups.entries()).sort((a, b) => b[1].length - a[1].length);
+    const baseColors = ranked.slice(0, 2).map(([color]) => rgbTuple(color)).filter(Boolean);
+    const rarePairs = ranked.filter(([, squares]) => squares.length === 2).map(([color, squares]) => ({
+      color: rgbTuple(color), squares,
+      distance: Math.min(...baseColors.map((base) => colorDistance(rgbTuple(color), base)))
+    })).filter((entry) => entry.color && entry.distance >= 28).sort((a, b) => b.distance - a.distance);
+    if (rarePairs.length) return { squares: rarePairs[0].squares, source: 'last-move-highlight-color' };
+    return { squares: [], source: '' };
+  }
+
+  function lastMoverFromHighlights(doc = document, snapshot = null) {
+    const highlighted = highlightedSquareInfo(doc, snapshot);
+    if (highlighted.squares.length !== 2) return { lastMover: null, lastMoveSource: '' };
+    const occupied = highlighted.squares
+      .map((square) => ({ square, piece: snapshot?.board?.[square] || '' }))
+      .filter((entry) => entry.piece);
+    if (occupied.length === 1) {
+      return { lastMover: colorOf(occupied[0].piece), lastMoveSource: highlighted.source, lastMoveSquares: highlighted.squares };
+    }
+    // Some boards retain a translucent source-piece clone during the highlight.
+    // Prefer the square explicitly marked as a destination when available.
+    for (const square of highlighted.squares) {
+      const element = snapshot?.root?.querySelector?.(`.square-${square}, [data-square="${square}"]`);
+      const signal = `${element?.className || ''} ${element?.getAttribute?.('data-move-to') || ''}`.toLowerCase();
+      if (/highlight2|move-to|destination|last-to/.test(signal) && snapshot?.board?.[square]) {
+        return { lastMover: colorOf(snapshot.board[square]), lastMoveSource: highlighted.source, lastMoveSquares: highlighted.squares };
+      }
+    }
+    return { lastMover: null, lastMoveSource: highlighted.source, lastMoveSquares: highlighted.squares };
+  }
+
   function readHints(doc = document, snapshot = null) {
+    const lastMove = lastMoverFromHighlights(doc, snapshot);
     const directSelectors = [
       '[data-side-to-move]', '[data-turn]', '[data-active-color]', '[data-current-player]',
       '#turn-badge', '.turn-indicator', '.side-to-move', '[aria-live="polite"]'
@@ -577,7 +682,7 @@
         ];
         for (const value of values) {
           const turn = turnFromText(value);
-          if (turn) return { turn, turnSource: selector, gameOver: readGameOver(doc) };
+          if (turn) return { turn, turnSource: selector, gameOver: readGameOver(doc), ...lastMove };
         }
       }
     }
@@ -587,7 +692,7 @@
       for (const element of doc.querySelectorAll(selector)) {
         const context = `${element.getAttribute('data-color') || ''} ${element.getAttribute('aria-label') || ''} ${element.className || ''} ${element.parentElement?.textContent || ''}`;
         const turn = turnFromText(context);
-        if (turn) return { turn, turnSource: selector, gameOver: readGameOver(doc) };
+        if (turn) return { turn, turnSource: selector, gameOver: readGameOver(doc), ...lastMove };
       }
     }
 
@@ -599,10 +704,10 @@
         const enabled = element.draggable === true || element.getAttribute?.('draggable') === 'true' || element.getAttribute?.('aria-grabbed') === 'false';
         if (enabled) draggable[colorOf(piece)]++;
       }
-      if (draggable.w > 0 && draggable.b === 0) return { turn: 'w', turnSource: 'draggable-pieces', gameOver: readGameOver(doc) };
-      if (draggable.b > 0 && draggable.w === 0) return { turn: 'b', turnSource: 'draggable-pieces', gameOver: readGameOver(doc) };
+      if (draggable.w > 0 && draggable.b === 0) return { turn: 'w', turnSource: 'draggable-pieces', gameOver: readGameOver(doc), ...lastMove };
+      if (draggable.b > 0 && draggable.w === 0) return { turn: 'b', turnSource: 'draggable-pieces', gameOver: readGameOver(doc), ...lastMove };
     }
-    return { turn: null, turnSource: '', gameOver: readGameOver(doc) };
+    return { turn: null, turnSource: '', gameOver: readGameOver(doc), ...lastMove };
   }
 
   function readGameOver(doc = document) {
@@ -823,7 +928,7 @@
     };
   }
 
-  globalThis.VelocityVisualBoardV043 = Object.freeze({
+  globalThis.VelocityVisualBoardV045 = Object.freeze({
     START_PLACEMENT,
     colorOf,
     pieceFromRaw,
@@ -835,12 +940,16 @@
     makeSnapshot,
     scan,
     readHints,
+    highlightedSquareInfo,
+    lastMoverFromHighlights,
     readPlayerSide,
     playerSideFromText,
     createTracker,
     pointForSquare,
     pointToSquare,
     explicitSquareFromElement,
-    findBoardRoot
+    findBoardRoot,
+    findBoardRoots,
+    scanRoot
   });
 })();

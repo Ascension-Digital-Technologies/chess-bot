@@ -1,13 +1,13 @@
 (() => {
   'use strict';
-  const CONTROLLER_KEY = '__VELOCITY_CHESS_CONTROLLER_V043__';
+  const CONTROLLER_KEY = '__VELOCITY_CHESS_CONTROLLER_V045__';
   const previousController = globalThis[CONTROLLER_KEY];
   if (previousController && typeof previousController.dispose === 'function') {
     try { previousController.dispose(); } catch (_) {}
   }
 
-  const REQUEST_EVENT = 'VELOCITY_CHESS_EXTENSION_REQUEST_V043';
-  const RESPONSE_EVENT = 'VELOCITY_CHESS_EXTENSION_RESPONSE_V043';
+  const REQUEST_EVENT = 'VELOCITY_CHESS_EXTENSION_REQUEST_V045';
+  const RESPONSE_EVENT = 'VELOCITY_CHESS_EXTENSION_RESPONSE_V045';
   const humanizer = globalThis.VelocityHumanizer;
   const skillModel = globalThis.VelocitySkillModel;
   if (!humanizer) throw new Error('Velocity humanization module was not loaded');
@@ -190,10 +190,11 @@
         }
 
         const timingResult = { ...result, score: Number(decision.selected?.score ?? result.score) || 0 };
-        const timing = humanizer.chooseMoveDelay(state, timingResult, session.settings, session.timingMemory, session.personality.random);
+        const scoreShock = Number.isFinite(session.humanState?.lastScore) ? Math.min(1, Math.abs((Number(decision.selected?.score) || 0) - session.humanState.lastScore) / 420) : 0;
+        const timingContext = { ...decision.context, familiar: Boolean(decision.context.familiar), surprise: scoreShock };
+        const timing = humanizer.chooseMoveDelay(state, timingResult, session.settings, session.timingMemory, session.personality.random, timingContext);
         const modifiers = skillModel.behaviorModifiers(session.settings, session.personality);
         const humanState = session.humanState || {};
-        const scoreShock = Number.isFinite(humanState.lastScore) ? Math.min(1, Math.abs((Number(decision.selected?.score) || 0) - humanState.lastScore) / 420) : 0;
         const fatigueScale = 1 + (humanState.fatigue || 0) * 0.16;
         const surpriseScale = 1 + scoreShock * 0.42;
         const confidenceScale = 1 - Math.max(-0.12, Math.min(0.1, (humanState.confidence || 0) * 0.08));
@@ -237,6 +238,9 @@
           thinkMs: timing.waitMs + Number(result.elapsedMs || 0),
           complexity: decision.context.complexity,
           mistakeType: decision.mistake?.type || 'none',
+          scoreLoss: Math.max(0, Number(result.candidates?.[0]?.score ?? result.score) - Number(decision.selected?.score ?? result.score)),
+          lossLimit: Number(decision.lossLimit || 0),
+          timePressure: Number(decision.context.timePressure || 0),
           fatigue: session.humanState?.fatigue || 0,
           skill: session.settings.skillLevel,
           style: session.settings.playStyle
@@ -245,7 +249,12 @@
         if (session.telemetry.length > 200) session.telemetry.shift();
         skillModel.updateHumanState(session.humanState, {
           positionKey: state.positionKey, move: decision.move,
-          score: telemetryEntry.score, complexity: decision.context.complexity
+          score: telemetryEntry.score, complexity: decision.context.complexity,
+          forcedMove: decision.context.forcedMove,
+          mistakeType: telemetryEntry.mistakeType,
+          selectedRank: telemetryEntry.selectedRank,
+          thinkMs: telemetryEntry.thinkMs,
+          timePressure: telemetryEntry.timePressure
         });
         const mistakeLabel = telemetryEntry.mistakeType === 'none' ? '' : ` · ${telemetryEntry.mistakeType}`;
         session.status = `Played ${decision.move} · ${session.settings.skillLevel}${mistakeLabel} · depth ${result.depth} · ${Number(result.nodes || 0).toLocaleString()} nodes`;

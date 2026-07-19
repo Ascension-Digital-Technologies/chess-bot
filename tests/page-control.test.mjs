@@ -7,81 +7,52 @@ const source = await readFile(new URL('../page-bridge.js', import.meta.url), 'ut
 
 function createBridgeContext() {
   const listeners = new Map();
-  class CustomEvent {
-    constructor(type, init = {}) { this.type = type; this.detail = init.detail; }
-  }
+  class CustomEvent { constructor(type, init = {}) { this.type = type; this.detail = init.detail; } }
+  const tracker = { resetCalls: 0, reset() { this.resetCalls++; }, update() { throw new Error('not used'); } };
   const contextObject = {
-    console,
-    setTimeout,
-    clearTimeout,
-    CustomEvent,
-    VelocityVisualBoard: {
-      createTracker() { return { reset() {}, update() { throw new Error('not used'); } }; }
-    },
+    console, setTimeout, clearTimeout, CustomEvent,
+    VelocityVisualBoardV045: { createTracker() { return tracker; } },
     VelocityHumanizer: { buildPath() { return []; } },
     document: {
       createElement() { return { style: {}, appendChild() {}, remove() {}, isConnected: false }; },
       createElementNS() { return { setAttribute() {}, appendChild() {} }; },
-      documentElement: { appendChild() {} },
-      body: { appendChild() {} }
+      documentElement: { appendChild() {} }, body: { appendChild() {} }
     },
-    addEventListener(type, listener) {
-      const group = listeners.get(type) || [];
-      group.push(listener);
-      listeners.set(type, group);
-    },
-    dispatchEvent(event) {
-      for (const listener of listeners.get(event.type) || []) listener(event);
-      return true;
-    }
+    addEventListener(type, listener) { const group = listeners.get(type) || []; group.push(listener); listeners.set(type, group); },
+    dispatchEvent(event) { for (const listener of listeners.get(event.type) || []) listener(event); return true; }
   };
   contextObject.window = contextObject;
   contextObject.globalThis = contextObject;
-  contextObject.__VELOCITY_CHESS_EXTENSION_CHANNEL_V3__ = 'test-channel';
+  contextObject.__VELOCITY_CHESS_EXTENSION_CHANNEL_V045__ = 'test-channel';
   const context = vm.createContext(contextObject);
   vm.runInContext(source, context, { filename: 'page-bridge.js' });
-  return context;
+  return { context, tracker };
 }
 
 async function request(context, type, payload = {}) {
   const response = new Promise((resolve) => {
-    const listener = (event) => {
+    context.addEventListener('VELOCITY_CHESS_EXTENSION_RESPONSE_V045', (event) => {
       const data = JSON.parse(event.detail);
       if (data.id === 'request-1') resolve(data);
-    };
-    context.addEventListener('VELOCITY_CHESS_EXTENSION_RESPONSE_V3', listener);
+    });
   });
-  context.dispatchEvent(new context.CustomEvent('VELOCITY_CHESS_EXTENSION_REQUEST_V3', {
+  context.dispatchEvent(new context.CustomEvent('VELOCITY_CHESS_EXTENSION_REQUEST_V045', {
     detail: JSON.stringify({ channel: 'test-channel', id: 'request-1', type, payload })
   }));
   return response;
 }
 
-test('black mode suppresses the page Black auto-reply but leaves White available', async () => {
-  const context = createBridgeContext();
-  let calls = 0;
-  const original = async (color) => { calls++; return `page-${color}`; };
-  context.makeBestMove = original;
-
-  const started = await request(context, 'SESSION_START', { settings: { side: 'b', suppressPageAutoReply: true } });
-  assert.equal(started.ok, true);
-  assert.equal(started.result.pageAutoReplySuppressed, true);
-  assert.equal(await context.makeBestMove('b'), false);
-  assert.equal(calls, 0);
-  assert.equal(await context.makeBestMove('w'), 'page-w');
-  assert.equal(calls, 1);
-
-  const stopped = await request(context, 'SESSION_STOP');
-  assert.equal(stopped.ok, true);
-  assert.equal(context.makeBestMove, original);
+test('page bridge exposes the current reset contract', async () => {
+  const { context, tracker } = createBridgeContext();
+  const response = await request(context, 'RESET_STATE');
+  assert.equal(response.ok, true);
+  assert.equal(response.result.reset, true);
+  assert.equal(tracker.resetCalls, 1);
 });
 
-test('both-sides mode suppresses page replies for both colors', async () => {
-  const context = createBridgeContext();
-  let calls = 0;
-  context.makeBestMove = async () => { calls++; return true; };
-  await request(context, 'SESSION_START', { settings: { side: 'both', suppressPageAutoReply: true } });
-  assert.equal(await context.makeBestMove('w'), false);
-  assert.equal(await context.makeBestMove('b'), false);
-  assert.equal(calls, 0);
+test('page bridge fails closed for removed legacy session commands', async () => {
+  const { context } = createBridgeContext();
+  const response = await request(context, 'SESSION_START', { settings: { side: 'both' } });
+  assert.equal(response.ok, false);
+  assert.match(response.error, /Unknown bridge request/);
 });

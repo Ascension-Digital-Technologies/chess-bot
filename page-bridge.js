@@ -1,11 +1,11 @@
 (() => {
   'use strict';
-  if (globalThis.__VELOCITY_CHESS_PAGE_BRIDGE_INSTALLED_V043__) return;
-  globalThis.__VELOCITY_CHESS_PAGE_BRIDGE_INSTALLED_V043__ = true;
+  if (globalThis.__VELOCITY_CHESS_PAGE_BRIDGE_INSTALLED_V045__) return;
+  globalThis.__VELOCITY_CHESS_PAGE_BRIDGE_INSTALLED_V045__ = true;
 
-  const REQUEST_EVENT = 'VELOCITY_CHESS_EXTENSION_REQUEST_V043';
-  const RESPONSE_EVENT = 'VELOCITY_CHESS_EXTENSION_RESPONSE_V043';
-  const visual = globalThis.VelocityVisualBoardV043;
+  const REQUEST_EVENT = 'VELOCITY_CHESS_EXTENSION_REQUEST_V045';
+  const RESPONSE_EVENT = 'VELOCITY_CHESS_EXTENSION_RESPONSE_V045';
+  const visual = globalThis.VelocityVisualBoardV045;
   const humanizer = globalThis.VelocityHumanizer;
   if (!visual) throw new Error('Velocity visual board reader was not loaded');
   if (!humanizer) throw new Error('Velocity humanization module was not loaded');
@@ -18,7 +18,7 @@
   let cursorElement = null;
 
   function currentChannel() {
-    return String(globalThis.__VELOCITY_CHESS_EXTENSION_CHANNEL_V043__ || '');
+    return String(globalThis.__VELOCITY_CHESS_EXTENSION_CHANNEL_V045__ || '');
   }
 
   function adapterHints() {
@@ -82,6 +82,8 @@
       turnSource: customHints.turn ? 'VelocityChessAdapter.getVisualHints' : domHints.turnSource,
       playerSide: detectedSide.side,
       playerSideSource: detectedSide.source,
+      lastMover: customHints.lastMover === 'w' || customHints.lastMover === 'b' ? customHints.lastMover : domHints.lastMover,
+      lastMoveSource: customHints.lastMover ? 'VelocityChessAdapter.getVisualHints' : domHints.lastMoveSource,
       gameOver: Boolean(customHints.gameOver || domHints.gameOver)
     };
     let trackedState;

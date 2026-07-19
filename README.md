@@ -72,7 +72,7 @@ A chessboard rendered as one opaque `<canvas>` cannot be reconstructed from the 
 
 ## Skill and humanization
 
-Velocity keeps engine analysis separate from human decision-making. The engine ranks several legal candidates, then the selected skill level and style choose among them. Lower levels make context-sensitive inaccuracies more often in complex positions; forced moves remain highly reliable. Maximum mode always uses the strongest engine choice.
+Velocity keeps engine analysis separate from human decision-making. The engine ranks several legal candidates, then the selected skill level and style choose among them. Lower levels make context-sensitive inaccuracies more often in complex positions; forced moves remain highly reliable. Candidate selection is constrained by skill-scaled loss bands, preventing implausible catastrophic choices unless the selected level and position genuinely justify them. Maximum mode always uses the strongest engine choice.
 
 | Skill | Approximate level | Candidate behavior |
 |---|---:|---|
