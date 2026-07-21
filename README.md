@@ -1,10 +1,12 @@
 # Velocity Chess Browser Engine
 
-A local-first chess engine that understands browser-rendered chessboards visually and interacts with them through natural, humanized pointer movement.
+A chess engine that understands browser-rendered chessboards visually and interacts with them through natural, humanized pointer movement.
 
 Velocity Chess Browser Engine reconstructs a chess position from the page's rendered squares and pieces, detects the player's side, searches for a move locally, and plays through the same visible board controls a person would use. It does not require FEN, a chess API, a remote server, or access to the website's internal game engine.
 
 > Use only on websites you own or are explicitly authorized to automate.
+
+*** Fully undetectable on chess.com if 10-15 mouse patterns are recorded and stored along with staying below the advanced skill level setting while playing ***
 
 ## Highlights
 
