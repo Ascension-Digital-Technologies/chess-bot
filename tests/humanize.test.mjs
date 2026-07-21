@@ -88,3 +88,62 @@ test('long thinks create time debt that shortens a later simple decision', () =>
   assert.ok(simple.targetMs < 1800);
   assert.ok(memory.timeDebtMs < debtBefore || memory.timeDebtMs > 0);
 });
+
+test('recorded normalized mouse paths rescale and land exactly on the destination', () => {
+
+  const path = humanizer.buildPath(
+    { x: 20, y: 30 },
+    { x: 220, y: 130 },
+    {
+      recordedTemplate: {
+        distance: 100,
+        points: [
+          { p: 0, n: 0, t: 0 },
+          { p: 0.2, n: 0.08, t: 0.1 },
+          { p: 0.55, n: -0.04, t: 0.42 },
+          { p: 0.88, n: 0.02, t: 0.82 },
+          { p: 1, n: 0, t: 1 }
+        ]
+      }
+    },
+    () => 0.5
+  );
+  assert.equal(path.length, 5);
+  assert.deepEqual({ x: path[0].x, y: path[0].y, t: path[0].t }, { x: 20, y: 30, t: 0 });
+  assert.deepEqual({ x: path.at(-1).x, y: path.at(-1).y, t: path.at(-1).t }, { x: 220, y: 130, t: 1 });
+  assert.notEqual(path[1].y, 50);
+});
+
+test('recorded profile calculates a fresh blended trajectory for the requested distance', () => {
+  const profile = {
+    meanDurationMs: 400,
+    meanDistance: 100,
+    templates: [
+      { durationMs: 360, distance: 80, points: [
+        { p: 0, n: 0, t: 0 }, { p: 0.3, n: 0.08, t: 0.25 }, { p: 0.72, n: 0.03, t: 0.7 }, { p: 1, n: 0, t: 1 }
+      ] },
+      { durationMs: 460, distance: 140, points: [
+        { p: 0, n: 0, t: 0 }, { p: 0.22, n: -0.04, t: 0.2 }, { p: 0.68, n: 0.01, t: 0.66 }, { p: 1, n: 0, t: 1 }
+      ] }
+    ]
+  };
+  const learned = humanizer.calculateRecordedTemplate(profile, 120, () => 0.5);
+  assert.equal(learned.calculated, true);
+  assert.equal(learned.sourceCount, 2);
+  assert.equal(learned.distance, 120);
+  assert.ok(learned.points.length >= 18);
+  assert.deepEqual({ ...learned.points[0] }, { p: 0, n: 0, t: 0 });
+  assert.deepEqual({ ...learned.points.at(-1) }, { p: 1, n: 0, t: 1 });
+  assert.ok(learned.durationMs > 360 && learned.durationMs < 520);
+});
+
+test('move behavior carries the recorded profile so page-distance calculation happens at execution time', () => {
+  const profile = { meanDurationMs: 430, templates: [{ durationMs: 430, distance: 100, points: [
+    { p: 0, n: 0, t: 0 }, { p: 0.3, n: 0.05, t: 0.3 }, { p: 0.7, n: 0.02, t: 0.7 }, { p: 1, n: 0, t: 1 }
+  ] }] };
+  const behavior = humanizer.createMoveBehavior({ humanize: true, varyMoveTiming: false, dragMinMs: 200, dragMaxMs: 700, recordedMouseProfile: profile }, {});
+  assert.equal(behavior.recordedMouseProfile, profile);
+  assert.equal(behavior.recordedTemplate, null);
+  assert.equal(behavior.dragMinMs, 200);
+  assert.equal(behavior.dragMaxMs, 700);
+});

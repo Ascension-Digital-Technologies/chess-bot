@@ -1,4 +1,39 @@
+## 0.8.0 - 2026-07-19
+
+- Added active-board scoring so duplicate or stale DOM boards no longer win simply because they scan first.
+- Added board-root affinity and automatic switching when the rendered board is replaced.
+- Added frozen-position health probes and proactive visual-state rebuilding while it is the engine's turn.
+- Added board confidence, root connectivity, snapshot age, and proactive recovery telemetry.
+- Expanded recoverable visual error coverage for incomplete and temporarily hidden boards.
+
 # Changelog
+
+## 0.10.0
+
+- Calculates a new mouse trajectory from the complete recorded profile for every movement.
+- Blends the closest recorded strokes by distance instead of replaying one template verbatim.
+- Learns movement duration scaling from recorded stroke distance and timing.
+- Preserves recorded acceleration, curvature, correction, and pause timing through normalized interpolation.
+- Adds bounded natural variation so repeated moves do not produce identical paths.
+- Falls back to procedural motion whenever the profile is missing or invalid.
+
+## 0.9.1
+
+- Made recorded mouse profiles completely fail-open during controller startup.
+- Added a 350 ms profile-load ceiling so extension storage can never stall board initialization.
+- Validated and sanitized saved movement templates before they reach the motion generator.
+- Stopped installing global pointer listeners until recording is explicitly started.
+- Removed pointer listeners immediately after saving or clearing a recording.
+- Tolerated unavailable or invalidated extension storage without stopping normal play.
+
+## 0.9.0
+
+- Added opt-in real mouse-stroke recording on authorized local or owned pages.
+- Stores privacy-preserving normalized trajectory templates rather than raw screen coordinates or clicked content.
+- Replays learned curvature, acceleration, pauses, corrections, and timing through the existing visual interaction layer.
+- Added popup controls to record, save, and clear a movement profile.
+- Added Chrome local-storage support for the saved movement profile.
+
 
 ## 0.7.0 - Adaptive human rhythm
 

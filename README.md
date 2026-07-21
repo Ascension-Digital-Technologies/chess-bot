@@ -229,3 +229,8 @@ Velocity Chess Browser Engine is released under the [MIT License](LICENSE).
 ## Resilient restart behavior
 
 Every Start performs a clean live-board reconstruction. If animations or tab suspension skip visual transitions, the tracker reseeds from the current rendered position instead of depending on stale history.
+
+
+### Learned recorded paths
+
+The movement planner blends the closest recorded strokes and calculates a fresh distance-aware trajectory for every move. It learns curvature, acceleration, corrections, and duration while retaining a procedural fallback.

@@ -25,9 +25,9 @@ test('recovery release uses isolated versioned controller keys', async () => {
   const popup = await readFile(resolve(root, 'popup.js'), 'utf8');
   const controller = await readFile(resolve(root, 'content-script.js'), 'utf8');
   const bridge = await readFile(resolve(root, 'page-bridge.js'), 'utf8');
-  assert.match(popup, /V045/);
-  assert.match(controller, /V045/);
-  assert.match(bridge, /V045/);
+  assert.match(popup, /V090/);
+  assert.match(controller, /V090/);
+  assert.match(bridge, /V090/);
 });
 
 test('successful reads reset the consecutive recovery budget', async () => {
@@ -49,4 +49,21 @@ test('page bridge automatically reseeds after skipped or complex visual transiti
   assert.match(bridge, /automatic-live-board-resync/);
   assert.match(visual, /resync\(snapshot, hints/);
   assert.match(visual, /visual-dom-resync/);
+});
+
+test('controller proactively refreshes a frozen valid-looking board', async () => {
+  const source = await readFile(resolve(root, 'content-script.js'), 'utf8');
+  assert.match(source, /shouldProactivelyRecover/);
+  assert.match(source, /position stopped updating/);
+  assert.match(source, /proactiveRecoveries/);
+  assert.match(source, /staleProbeCount >= 36/);
+});
+
+test('visual reader ranks all viable board roots and preserves active-root affinity', async () => {
+  const visual = await readFile(resolve(root, 'visual-board.js'), 'utf8');
+  const bridge = await readFile(resolve(root, 'page-bridge.js'), 'utf8');
+  assert.match(visual, /bestSnapshotScore/);
+  assert.match(visual, /root === preferredRoot/);
+  assert.match(bridge, /visual\.scan\(document, latestSnapshot\?\.root \|\| null\)/);
+  assert.match(bridge, /boardHealth/);
 });

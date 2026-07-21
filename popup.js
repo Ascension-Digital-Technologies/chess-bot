@@ -2,8 +2,8 @@ import { matchAllowedSite, parseAllowedSites } from './lib/allowlist.js';
 
 const $ = (selector) => document.querySelector(selector);
 const modes = globalThis.VelocityMatchModes;
-const CONTROLLER_KEY = '__VELOCITY_CHESS_CONTROLLER_V045__';
-const CHANNEL_KEY = '__VELOCITY_CHESS_EXTENSION_CHANNEL_V045__';
+const CONTROLLER_KEY = '__VELOCITY_CHESS_CONTROLLER_V090__';
+const CHANNEL_KEY = '__VELOCITY_CHESS_EXTENSION_CHANNEL_V090__';
 let activeTab = null;
 let allowed = false;
 let allowlistPromise = null;
@@ -111,6 +111,7 @@ async function injectPlayer(tabId, url, inputSettings) {
   await chrome.scripting.executeScript({ target: { tabId }, world: 'ISOLATED', files: ['engine-bundle.js'] });
   await chrome.scripting.executeScript({ target: { tabId }, world: 'ISOLATED', files: ['humanize.js'] });
   await chrome.scripting.executeScript({ target: { tabId }, world: 'ISOLATED', files: ['skill-levels.js'] });
+  await chrome.scripting.executeScript({ target: { tabId }, world: 'ISOLATED', files: ['mouse-recorder.js'] });
   await chrome.scripting.executeScript({ target: { tabId }, world: 'ISOLATED', files: ['content-script.js'] });
   return invokeController(tabId, 'start', [channel, inputSettings || {}]);
 }
@@ -173,6 +174,41 @@ $('#stop').addEventListener('click', async () => {
   } catch (error) {
     show(error instanceof Error ? error.message : String(error), true);
   }
+});
+
+
+async function ensureRecorder(tabId, url) {
+  if (!Number.isInteger(tabId) || !(await isAllowed(url))) throw new Error('Mouse recording is only available on authorized pages');
+  await chrome.scripting.executeScript({ target: { tabId }, world: 'ISOLATED', files: ['mouse-recorder.js'] });
+  await chrome.scripting.executeScript({ target: { tabId }, world: 'ISOLATED', files: ['humanize.js'] });
+  await chrome.scripting.executeScript({ target: { tabId }, world: 'ISOLATED', files: ['skill-levels.js'] });
+  await chrome.scripting.executeScript({ target: { tabId }, world: 'ISOLATED', files: ['content-script.js'] });
+}
+
+$('#record-mouse').addEventListener('click', async () => {
+  if (!activeTab?.id || !allowed) return;
+  try {
+    await ensureRecorder(activeTab.id, activeTab.url);
+    const response = await invokeController(activeTab.id, 'startMouseRecording');
+    show(response?.ok ? 'Recording real mouse strokes—make at least 3 natural drags, then press Save recording.' : response?.error || 'Unable to record.', !response?.ok);
+  } catch (error) { show(error instanceof Error ? error.message : String(error), true); }
+});
+
+$('#save-mouse').addEventListener('click', async () => {
+  if (!activeTab?.id || !allowed) return;
+  try {
+    const response = await invokeController(activeTab.id, 'stopMouseRecording');
+    show(response?.ok ? `Saved ${response.sampleCount} normalized mouse strokes.` : `Need at least 3 usable drags; captured ${response?.sampleCount || 0}.`, !response?.ok);
+  } catch (error) { show(error instanceof Error ? error.message : String(error), true); }
+});
+
+$('#clear-mouse').addEventListener('click', async () => {
+  if (!activeTab?.id || !allowed) return;
+  try {
+    await ensureRecorder(activeTab.id, activeTab.url);
+    const response = await invokeController(activeTab.id, 'clearMouseRecording');
+    show(response?.ok ? 'Recorded mouse profile cleared.' : response?.error || 'Unable to clear profile.', !response?.ok);
+  } catch (error) { show(error instanceof Error ? error.message : String(error), true); }
 });
 
 applyMatchMode('5m');

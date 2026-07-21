@@ -1,15 +1,16 @@
 (() => {
   'use strict';
-  const CONTROLLER_KEY = '__VELOCITY_CHESS_CONTROLLER_V045__';
+  const CONTROLLER_KEY = '__VELOCITY_CHESS_CONTROLLER_V090__';
   const previousController = globalThis[CONTROLLER_KEY];
   if (previousController && typeof previousController.dispose === 'function') {
     try { previousController.dispose(); } catch (_) {}
   }
 
-  const REQUEST_EVENT = 'VELOCITY_CHESS_EXTENSION_REQUEST_V045';
-  const RESPONSE_EVENT = 'VELOCITY_CHESS_EXTENSION_RESPONSE_V045';
+  const REQUEST_EVENT = 'VELOCITY_CHESS_EXTENSION_REQUEST_V090';
+  const RESPONSE_EVENT = 'VELOCITY_CHESS_EXTENSION_RESPONSE_V090';
   const humanizer = globalThis.VelocityHumanizer;
   const skillModel = globalThis.VelocitySkillModel;
+  const mouseRecorder = globalThis.VelocityMouseRecorder;
   if (!humanizer) throw new Error('Velocity humanization module was not loaded');
   if (!skillModel) throw new Error('Velocity skill model was not loaded');
 
@@ -30,7 +31,12 @@
     lastRecoveryAt: 0,
     humanState: null,
     lastDecisionAt: 0,
-    telemetry: []
+    telemetry: [],
+    lastStateReadAt: 0,
+    lastObservedPosition: '',
+    lastPositionChangeAt: 0,
+    staleProbeCount: 0,
+    proactiveRecoveries: 0
   };
   let requestCounter = 0;
   const pending = new Map();
@@ -82,7 +88,8 @@
       dragMinMs,
       dragMaxMs,
       humanize: input.humanize !== false,
-      varyMoveTiming: input.varyMoveTiming !== false
+      varyMoveTiming: input.varyMoveTiming !== false,
+      recordedMouseProfile: input.recordedMouseProfile && typeof input.recordedMouseProfile === 'object' ? input.recordedMouseProfile : null
     };
   }
 
@@ -102,7 +109,17 @@
   }
 
   async function readState() {
-    return bridge('GET_STATE', {}, 3500);
+    const state = await bridge('GET_STATE', {}, 3500);
+    const now = Date.now();
+    session.lastStateReadAt = now;
+    if (state?.positionKey && state.positionKey !== session.lastObservedPosition) {
+      session.lastObservedPosition = state.positionKey;
+      session.lastPositionChangeAt = now;
+      session.staleProbeCount = 0;
+    } else if (state?.positionKey) {
+      session.staleProbeCount++;
+    }
+    return state;
   }
 
   async function waitForPositionChange(originalKey, generation, timeoutMs = 8000) {
@@ -115,7 +132,34 @@
     throw new Error('The visual chessboard did not change after the move');
   }
 
-  const RECOVERABLE_ERROR = /(timed out|still animating|could not be determined|could not be interpreted|did not change|did not accept|unable to find|unable to locate|board was found)/i;
+  const RECOVERABLE_ERROR = /(timed out|still animating|could not be determined|could not be interpreted|did not change|did not accept|unable to find|unable to locate|board was found|not currently visible|no visible chessboard|incomplete)/i;
+
+
+  function shouldProactivelyRecover(state, playingSide) {
+    if (!state || state.gameOver || !playingSide) return false;
+    const health = state.boardHealth || {};
+    if (health.rootConnected === false || Number(health.confidence || 0) < 0.55) return true;
+    const stagnantMs = Date.now() - (session.lastPositionChangeAt || Date.now());
+    const ourTurn = shouldPlay(state.turn, playingSide);
+    // Only reset aggressively while it is our turn. During the opponent's turn,
+    // a long unchanged position can simply mean they are thinking.
+    return ourTurn && session.staleProbeCount >= 36 && stagnantMs >= 9000;
+  }
+
+  async function proactiveRecovery(generation, reason) {
+    if (!session.running || generation !== session.generation) return false;
+    session.proactiveRecoveries++;
+    session.totalRecoveries++;
+    session.lastRecoveryAt = Date.now();
+    session.status = `Refreshing frozen board state · ${reason}`;
+    await hardResetVisualState();
+    await sleep(220);
+    if (!session.running || generation !== session.generation) return false;
+    await readState();
+    session.lastError = '';
+    session.staleProbeCount = 0;
+    return true;
+  }
 
   async function hardResetVisualState() {
     await bridge('RESET_STATE', {}, 5000);
@@ -152,6 +196,10 @@
         const state = await readState();
         session.recoveryCount = 0;
         const playingSide = resolvePlayingSide(state);
+        if (shouldProactivelyRecover(state, playingSide)) {
+          await proactiveRecovery(generation, state.boardHealth?.rootConnected === false ? 'board root replaced' : 'position stopped updating');
+          continue;
+        }
         if (!playingSide) {
           session.status = 'Detecting your side from the visual board…';
           await sleep(250);
@@ -272,11 +320,27 @@
     session.running = false;
     session.generation++;
     session.channel = String(channel || '');
-    session.settings = normalizeSettings(inputSettings);
+    let recordedMouseProfile = null;
+    if (mouseRecorder && typeof mouseRecorder.load === 'function') {
+      try {
+        recordedMouseProfile = await Promise.race([
+          mouseRecorder.load(),
+          new Promise((resolve) => setTimeout(() => resolve(null), 350))
+        ]);
+      } catch (_) {
+        recordedMouseProfile = null;
+      }
+    }
+    session.settings = normalizeSettings({ ...inputSettings, recordedMouseProfile });
     session.lastError = '';
     session.recoveryCount = 0;
     session.totalRecoveries = 0;
     session.lastRecoveryAt = 0;
+    session.lastStateReadAt = 0;
+    session.lastObservedPosition = '';
+    session.lastPositionChangeAt = Date.now();
+    session.staleProbeCount = 0;
+    session.proactiveRecoveries = 0;
     session.personality = skillModel.createPersonality(`${session.channel}:${Date.now()}`);
     session.humanState = skillModel.createHumanState();
     session.telemetry = [];
@@ -331,6 +395,10 @@
       recoveryCount: session.recoveryCount,
       totalRecoveries: session.totalRecoveries,
       lastRecoveryAt: session.lastRecoveryAt,
+      proactiveRecoveries: session.proactiveRecoveries,
+      lastStateReadAt: session.lastStateReadAt,
+      lastPositionChangeAt: session.lastPositionChangeAt,
+      staleProbeCount: session.staleProbeCount,
       humanState: session.humanState ? {
         moveNumber: session.humanState.moveNumber,
         fatigue: session.humanState.fatigue,
@@ -340,6 +408,28 @@
       telemetryCount: session.telemetry.length,
       recentTelemetry: session.telemetry.slice(-8)
     };
+  }
+
+
+  async function startMouseRecording() {
+    if (!mouseRecorder) return { ok: false, error: 'Mouse recorder was not loaded' };
+    if (session.running) stopController();
+    return mouseRecorder.start();
+  }
+
+  async function stopMouseRecording() {
+    if (!mouseRecorder) return { ok: false, error: 'Mouse recorder was not loaded' };
+    return mouseRecorder.stop();
+  }
+
+  async function clearMouseRecording() {
+    if (!mouseRecorder) return { ok: false, error: 'Mouse recorder was not loaded' };
+    return mouseRecorder.clear();
+  }
+
+  async function mouseRecordingStatus() {
+    if (!mouseRecorder) return { ok: false, error: 'Mouse recorder was not loaded' };
+    return mouseRecorder.status();
   }
 
   function disposeController() {
@@ -357,6 +447,10 @@
     start: startController,
     stop: stopController,
     status: controllerStatus,
+    startMouseRecording,
+    stopMouseRecording,
+    clearMouseRecording,
+    mouseRecordingStatus,
     dispose: disposeController
   });
   globalThis[CONTROLLER_KEY] = controller;

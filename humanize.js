@@ -94,6 +94,72 @@
     return output;
   }
 
+
+  function sampleTemplateAt(template, t) {
+    const points = Array.isArray(template?.points) ? template.points : [];
+    if (!points.length) return { p: t, n: 0, t };
+    if (t <= Number(points[0].t || 0)) return { p: Number(points[0].p) || 0, n: Number(points[0].n) || 0, t };
+    for (let index = 1; index < points.length; index++) {
+      const right = points[index];
+      const left = points[index - 1];
+      const rt = clamp(Number(right.t) || 0, 0, 1);
+      if (t <= rt || index === points.length - 1) {
+        const lt = clamp(Number(left.t) || 0, 0, 1);
+        const span = Math.max(0.0001, rt - lt);
+        const mix = clamp((t - lt) / span, 0, 1);
+        return {
+          p: (Number(left.p) || 0) + ((Number(right.p) || 0) - (Number(left.p) || 0)) * mix,
+          n: (Number(left.n) || 0) + ((Number(right.n) || 0) - (Number(left.n) || 0)) * mix,
+          t
+        };
+      }
+    }
+    const last = points[points.length - 1];
+    return { p: Number(last.p) || 1, n: Number(last.n) || 0, t };
+  }
+
+  function calculateRecordedTemplate(profile, targetDistance, random = Math.random) {
+    const templates = Array.isArray(profile?.templates) ? profile.templates.filter((item) => Array.isArray(item?.points) && item.points.length >= 4) : [];
+    if (!templates.length) return null;
+    const distance = Math.max(1, Number(targetDistance) || Number(profile.meanDistance) || 160);
+    const ranked = templates.map((template) => {
+      const sourceDistance = Math.max(1, Number(template.distance) || Number(profile.meanDistance) || distance);
+      const ratioError = Math.abs(Math.log(distance / sourceDistance));
+      return { template, sourceDistance, weight: 1 / (0.12 + ratioError * ratioError) };
+    }).sort((a, b) => b.weight - a.weight).slice(0, Math.min(7, templates.length));
+    const totalWeight = ranked.reduce((sum, item) => sum + item.weight, 0) || 1;
+    const pointCount = clamp(Math.round(18 + Math.min(28, distance / 8)), 18, 46);
+    const points = [];
+    for (let index = 0; index < pointCount; index++) {
+      const t = index / Math.max(1, pointCount - 1);
+      const samples = ranked.map((item) => ({ ...sampleTemplateAt(item.template, t), weight: item.weight }));
+      const meanP = samples.reduce((sum, item) => sum + item.p * item.weight, 0) / totalWeight;
+      const meanN = samples.reduce((sum, item) => sum + item.n * item.weight, 0) / totalWeight;
+      const varianceN = samples.reduce((sum, item) => sum + (item.n - meanN) ** 2 * item.weight, 0) / totalWeight;
+      const taper = Math.sin(Math.PI * t);
+      const naturalVariation = (random() - 0.5) * Math.sqrt(Math.max(0, varianceN)) * 0.55 * taper;
+      points.push({
+        p: clamp(meanP, -0.12, 1.12),
+        n: clamp(meanN + naturalVariation, -0.5, 0.5),
+        t
+      });
+    }
+    points[0] = { p: 0, n: 0, t: 0 };
+    points[points.length - 1] = { p: 1, n: 0, t: 1 };
+    const durationNumerator = ranked.reduce((sum, item) => {
+      const base = Math.max(1, Number(item.template.durationMs) || Number(profile.meanDurationMs) || 420);
+      const scaled = base * Math.pow(distance / item.sourceDistance, 0.58);
+      return sum + scaled * item.weight;
+    }, 0);
+    return {
+      distance,
+      durationMs: Math.max(40, Math.round((durationNumerator / totalWeight) * randomBetween(0.94, 1.07, random))),
+      points,
+      calculated: true,
+      sourceCount: ranked.length
+    };
+  }
+
   function createMoveBehavior(settings, memory = {}, random = Math.random) {
     const humanize = settings.humanize !== false;
     const varied = settings.varyMoveTiming !== false;
@@ -120,10 +186,19 @@
     if (varied) duration = Math.round(chooseDistinct(duration, memory.lastDragDurationMs, minDrag, maxDrag, random, 45));
     memory.lastDragDurationMs = duration;
 
+    const profile = settings.recordedMouseProfile;
+    if (profile && Number(profile.meanDurationMs) > 0) {
+      duration = Math.round(clamp(Number(profile.meanDurationMs) * randomBetween(0.94, 1.07, random), minDrag, maxDrag));
+    }
+
     return {
       humanize: true,
       showCursor: true,
       durationMs: duration,
+      recordedMouseProfile: profile || null,
+      recordedTemplate: null,
+      dragMinMs: minDrag,
+      dragMaxMs: maxDrag,
       approachMs: pick(160, 520, 300),
       hoverMs: pick(55, 230, 120),
       holdMs: pick(45, 150, 82),
@@ -139,6 +214,26 @@
 
   function buildPath(start, end, options = {}, random = Math.random) {
     const distance = Math.hypot(end.x - start.x, end.y - start.y);
+    const recorded = options.recordedTemplate || calculateRecordedTemplate(options.recordedMouseProfile, distance, random);
+    if (recorded && Array.isArray(recorded.points) && recorded.points.length >= 4) {
+      const dx = end.x - start.x;
+      const dy = end.y - start.y;
+      const length = Math.max(1, distance);
+      const normal = { x: -dy / length, y: dx / length };
+      const scale = clamp(distance / Math.max(20, Number(recorded.distance) || distance), 0.35, 3.5);
+      const points = recorded.points.map((point, index) => {
+        const progress = clamp(Number(point.p) || 0, -0.18, 1.18);
+        const lateral = clamp(Number(point.n) || 0, -0.6, 0.6) * length * Math.min(1.25, scale);
+        return {
+          x: start.x + dx * progress + normal.x * lateral,
+          y: start.y + dy * progress + normal.y * lateral,
+          t: clamp(Number(point.t) || index / Math.max(1, recorded.points.length - 1), 0, 1)
+        };
+      });
+      points[0] = { x: start.x, y: start.y, t: 0 };
+      points[points.length - 1] = { x: end.x, y: end.y, t: 1 };
+      return points;
+    }
     const duration = clamp(Number(options.durationMs) || 420, 40, 3000);
     const steps = clamp(Math.round(duration / 17), 8, 80);
     const bendRatio = Number.isFinite(Number(options.bendRatio)) ? Number(options.bendRatio) : randomBetween(-0.2, 0.2, random);
@@ -171,6 +266,7 @@
     randomBetween,
     chooseMoveDelay,
     createMoveBehavior,
-    buildPath
+    buildPath,
+    calculateRecordedTemplate
   });
 })();

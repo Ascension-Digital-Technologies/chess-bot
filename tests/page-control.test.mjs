@@ -11,7 +11,7 @@ function createBridgeContext() {
   const tracker = { resetCalls: 0, reset() { this.resetCalls++; }, update() { throw new Error('not used'); } };
   const contextObject = {
     console, setTimeout, clearTimeout, CustomEvent,
-    VelocityVisualBoardV045: { createTracker() { return tracker; } },
+    VelocityVisualBoardV090: { createTracker() { return tracker; } },
     VelocityHumanizer: { buildPath() { return []; } },
     document: {
       createElement() { return { style: {}, appendChild() {}, remove() {}, isConnected: false }; },
@@ -23,7 +23,7 @@ function createBridgeContext() {
   };
   contextObject.window = contextObject;
   contextObject.globalThis = contextObject;
-  contextObject.__VELOCITY_CHESS_EXTENSION_CHANNEL_V045__ = 'test-channel';
+  contextObject.__VELOCITY_CHESS_EXTENSION_CHANNEL_V090__ = 'test-channel';
   const context = vm.createContext(contextObject);
   vm.runInContext(source, context, { filename: 'page-bridge.js' });
   return { context, tracker };
@@ -31,12 +31,12 @@ function createBridgeContext() {
 
 async function request(context, type, payload = {}) {
   const response = new Promise((resolve) => {
-    context.addEventListener('VELOCITY_CHESS_EXTENSION_RESPONSE_V045', (event) => {
+    context.addEventListener('VELOCITY_CHESS_EXTENSION_RESPONSE_V090', (event) => {
       const data = JSON.parse(event.detail);
       if (data.id === 'request-1') resolve(data);
     });
   });
-  context.dispatchEvent(new context.CustomEvent('VELOCITY_CHESS_EXTENSION_REQUEST_V045', {
+  context.dispatchEvent(new context.CustomEvent('VELOCITY_CHESS_EXTENSION_REQUEST_V090', {
     detail: JSON.stringify({ channel: 'test-channel', id: 'request-1', type, payload })
   }));
   return response;

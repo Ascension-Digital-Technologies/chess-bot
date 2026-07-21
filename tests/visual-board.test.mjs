@@ -6,7 +6,7 @@ import vm from 'node:vm';
 const source = await readFile(new URL('../visual-board.js', import.meta.url), 'utf8');
 const context = vm.createContext({ console });
 vm.runInContext(source, context, { filename: 'visual-board.js' });
-const visual = context.VelocityVisualBoardV045;
+const visual = context.VelocityVisualBoardV090;
 
 function boardFromPlacement(placement) {
   const board = {};
@@ -214,7 +214,7 @@ test('scans a DOM-rendered visual board without any FEN source', () => {
     getComputedStyle: () => ({ display: 'block', visibility: 'visible', opacity: '1' })
   });
   vm.runInContext(source, scanContext, { filename: 'visual-board.js' });
-  const snapshot = scanContext.VelocityVisualBoardV045.scan(fakeDocument);
+  const snapshot = scanContext.VelocityVisualBoardV090.scan(fakeDocument);
   assert.equal(snapshot.placement, visual.START_PLACEMENT);
   assert.equal(snapshot.pieceCount, 32);
   assert.equal(snapshot.orientation, 'white');

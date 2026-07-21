@@ -11,7 +11,7 @@ const context = vm.createContext({
   getComputedStyle: () => ({ display: 'block', visibility: 'visible', opacity: '1', backgroundColor: 'rgb(186, 202, 68)' })
 });
 vm.runInContext(source, context, { filename: 'visual-board.js' });
-const visual = context.VelocityVisualBoardV045;
+const visual = context.VelocityVisualBoardV090;
 
 function element(className, rect) {
   return {
